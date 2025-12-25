@@ -832,6 +832,22 @@
             }
         }
         
+        /* 移動設備優化 */
+        @media (max-width: 480px) {
+            .slider::-webkit-slider-thumb {
+                width: 28px;
+                height: 28px;
+            }
+            
+            .option-card {
+                min-height: 140px;
+            }
+            
+            .modal {
+                max-height: 95vh;
+            }
+        }
+        
         /* 擴展功能樣式 */
         .simulation-panel {
             background: var(--bg-input);
@@ -919,6 +935,97 @@
             border-left-color: var(--success);
             background: rgba(56, 176, 0, 0.1);
         }
+        
+        /* 新增樣式 */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(10, 10, 18, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            border-radius: inherit;
+        }
+        
+        .test-input-area {
+            background: var(--bg-input);
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        
+        .test-result-area {
+            background: var(--bg-panel);
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 15px;
+        }
+        
+        .chat-message {
+            margin-bottom: 10px;
+            padding: 10px 15px;
+            border-radius: 10px;
+            max-width: 80%;
+        }
+        
+        .chat-message.user {
+            background: rgba(58, 134, 255, 0.2);
+            margin-left: auto;
+        }
+        
+        .chat-message.ai {
+            background: rgba(56, 176, 0, 0.2);
+            margin-right: auto;
+        }
+        
+        .image-preview {
+            max-width: 100%;
+            border-radius: 10px;
+            margin-bottom: 15px;
+        }
+        
+        .code-output {
+            background: #1e1e1e;
+            border-radius: 10px;
+            padding: 15px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.9rem;
+            overflow-x: auto;
+            margin-bottom: 15px;
+        }
+        
+        .export-options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        
+        .hardware-monitor {
+            background: var(--bg-input);
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        
+        .monitor-bar {
+            height: 20px;
+            background: var(--bg-panel);
+            border-radius: 10px;
+            margin-bottom: 10px;
+            overflow: hidden;
+        }
+        
+        .monitor-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+            border-radius: 10px;
+            transition: width 0.3s ease;
+        }
     </style>
 </head>
 <body>
@@ -981,8 +1088,9 @@
             dataConfig: {
                 source: '',
                 format: '',
-                size: 0,
-                quality: 0,
+                size: 100000,
+                quality: 3,
+                augmentation: 2,
                 collected: false,
                 processed: false
             },
@@ -994,9 +1102,9 @@
             },
             modelConfig: {
                 architecture: '',
-                parameters: 0,
-                layers: [],
-                heads: 0,
+                parameters: 1000000000,
+                layers: 12,
+                heads: 12,
                 designed: false
             },
             trainingConfig: {
@@ -1005,6 +1113,10 @@
                 epochs: 100,
                 optimizer: 'adam',
                 scheduler: 'constant',
+                dropout: 0.1,
+                weightDecay: 0.01,
+                earlyStopping: true,
+                patience: 10,
                 configured: false
             },
             validationConfig: {
@@ -1082,10 +1194,23 @@
         
         // 導航到指定階段
         function navigateToStage(stageId) {
-            if (stageId > appState.currentStage + 1 && !appState.completedStages.includes(stageId-1)) {
-                showModal('無法跳過階段', '<p>請按順序完成每個訓練階段。這是真實的AI訓練流程，每個步驟都很重要！</p>');
-                return;
+            // 檢查是否可以導航到該階段
+            if (stageId > appState.currentStage + 1) {
+                // 檢查所有前面的階段是否都已完成
+                let canNavigate = true;
+                for (let i = appState.currentStage + 1; i < stageId; i++) {
+                    if (!appState.completedStages.includes(i)) {
+                        canNavigate = false;
+                        break;
+                    }
+                }
+                
+                if (!canNavigate) {
+                    showModal('無法跳過階段', '<p>請按順序完成每個訓練階段。您需要先完成前面的所有階段。</p>');
+                    return;
+                }
             }
+            
             loadStage(stageId);
         }
         
@@ -1143,23 +1268,35 @@
         
         // 保存進度
         function saveProgress() {
-            localStorage.setItem('aiTrainingProgress', JSON.stringify(appState));
+            try {
+                localStorage.setItem('aiTrainingProgress', JSON.stringify(appState));
+            } catch (e) {
+                console.error('保存進度失敗:', e);
+            }
         }
         
         // 加載進度
         function loadProgress() {
-            const saved = localStorage.getItem('aiTrainingProgress');
-            if (saved) {
-                const savedState = JSON.parse(saved);
-                Object.assign(appState, savedState);
+            try {
+                const saved = localStorage.getItem('aiTrainingProgress');
+                if (saved) {
+                    const savedState = JSON.parse(saved);
+                    Object.assign(appState, savedState);
+                }
+            } catch (e) {
+                console.error('加載進度失敗:', e);
             }
         }
         
         // 重置進度
         function resetProgress() {
             if (confirm('確定要重置所有進度嗎？這將清除所有配置和數據。')) {
-                localStorage.removeItem('aiTrainingProgress');
-                location.reload();
+                try {
+                    localStorage.removeItem('aiTrainingProgress');
+                    location.reload();
+                } catch (e) {
+                    console.error('重置進度失敗:', e);
+                }
             }
         }
         
@@ -1189,15 +1326,19 @@
         
         function addLog(container, message, level = 'info') {
             if (!container) return;
-            const logEntry = document.createElement('div');
-            logEntry.className = 'log-entry';
-            logEntry.innerHTML = `
-                <span class="log-time">[${getTimestamp()}]</span>
-                <span class="log-level-${level}">[${level.toUpperCase()}]</span>
-                <span>${message}</span>
-            `;
-            container.appendChild(logEntry);
-            container.scrollTop = container.scrollHeight;
+            try {
+                const logEntry = document.createElement('div');
+                logEntry.className = 'log-entry';
+                logEntry.innerHTML = `
+                    <span class="log-time">[${getTimestamp()}]</span>
+                    <span class="log-level-${level}">[${level.toUpperCase()}]</span>
+                    <span>${message}</span>
+                `;
+                container.appendChild(logEntry);
+                container.scrollTop = container.scrollHeight;
+            } catch (e) {
+                console.error('添加日誌失敗:', e);
+            }
         }
         
         // ==================== 階段1: 項目初始化 ====================
@@ -1221,7 +1362,7 @@
                                     <input type="text" class="form-input" id="project-name" 
                                            placeholder="例如：智能客服助手、藝術圖像生成器" 
                                            value="${appState.projectData.name}"
-                                           oninput="updateProjectAssessment()">
+                                           oninput="appState.projectData.name = this.value; updateProjectAssessment()">
                                     <div class="form-hint">為您的AI模型起一個獨特的名稱</div>
                                 </div>
                                 
@@ -1229,7 +1370,7 @@
                                     <label class="form-label">選擇AI類型</label>
                                     <div class="option-cards">
                                         <div class="option-card ${appState.projectData.type === 'text' ? 'selected' : ''}" 
-                                             onclick="selectAIType('text')">
+                                             onclick="selectAIType('text', this)">
                                             <div class="option-icon">
                                                 <i class="fas fa-comments"></i>
                                             </div>
@@ -1237,7 +1378,7 @@
                                             <div class="option-desc">類似ChatGPT的對話AI，可以回答問題、寫作、翻譯等</div>
                                         </div>
                                         <div class="option-card ${appState.projectData.type === 'image' ? 'selected' : ''}" 
-                                             onclick="selectAIType('image')">
+                                             onclick="selectAIType('image', this)">
                                             <div class="option-icon">
                                                 <i class="fas fa-image"></i>
                                             </div>
@@ -1300,7 +1441,7 @@
                                     <label class="form-label">項目描述</label>
                                     <textarea class="form-textarea" id="project-description" 
                                               placeholder="描述您的AI模型的目標、應用場景和預期功能..."
-                                              oninput="updateProjectAssessment()">${appState.projectData.description}</textarea>
+                                              oninput="appState.projectData.description = this.value; updateProjectAssessment()">${appState.projectData.description}</textarea>
                                 </div>
                                 
                                 <div class="simulation-panel">
@@ -1459,14 +1600,14 @@
             `;
         }
         
-        function selectAIType(type) {
+        function selectAIType(type, element) {
             appState.projectData.type = type;
             
             // 更新選中狀態
             document.querySelectorAll('.option-card').forEach(card => {
                 card.classList.remove('selected');
             });
-            event.target.closest('.option-card').classList.add('selected');
+            element.classList.add('selected');
             
             // 顯示任務選擇
             const taskSelection = document.getElementById('task-selection');
@@ -1670,28 +1811,28 @@
                                 <div class="form-group">
                                     <label class="form-label">選擇數據來源</label>
                                     <div class="option-cards">
-                                        <div class="option-card ${appState.dataConfig.source === 'public' ? 'selected' : ''}" onclick="selectDataSource('public')">
+                                        <div class="option-card ${appState.dataConfig.source === 'public' ? 'selected' : ''}" onclick="selectDataSource('public', this)">
                                             <div class="option-icon" style="background: linear-gradient(135deg, var(--info), var(--primary));">
                                                 <i class="fas fa-globe"></i>
                                             </div>
                                             <div class="option-title">公開數據集</div>
                                             <div class="option-desc">${isTextModel ? 'Common Crawl, Wikipedia, Books3等' : 'ImageNet, LAION-5B, COCO等'}</div>
                                         </div>
-                                        <div class="option-card ${appState.dataConfig.source === 'custom' ? 'selected' : ''}" onclick="selectDataSource('custom')">
+                                        <div class="option-card ${appState.dataConfig.source === 'custom' ? 'selected' : ''}" onclick="selectDataSource('custom', this)">
                                             <div class="option-icon" style="background: linear-gradient(135deg, var(--secondary), var(--danger));">
                                                 <i class="fas fa-upload"></i>
                                             </div>
                                             <div class="option-title">自定義數據</div>
                                             <div class="option-desc">上傳您自己的${isTextModel ? '文本和對話' : '圖像'}數據</div>
                                         </div>
-                                        <div class="option-card ${appState.dataConfig.source === 'scraping' ? 'selected' : ''}" onclick="selectDataSource('scraping')">
+                                        <div class="option-card ${appState.dataConfig.source === 'scraping' ? 'selected' : ''}" onclick="selectDataSource('scraping', this)">
                                             <div class="option-icon" style="background: linear-gradient(135deg, var(--success), var(--info));">
                                                 <i class="fas fa-spider"></i>
                                             </div>
                                             <div class="option-title">網絡爬取</div>
                                             <div class="option-desc">從網站爬取${isTextModel ? '文本' : '圖像'}數據</div>
                                         </div>
-                                        <div class="option-card ${appState.dataConfig.source === 'synthetic' ? 'selected' : ''}" onclick="selectDataSource('synthetic')">
+                                        <div class="option-card ${appState.dataConfig.source === 'synthetic' ? 'selected' : ''}" onclick="selectDataSource('synthetic', this)">
                                             <div class="option-icon" style="background: linear-gradient(135deg, var(--warning), var(--secondary));">
                                                 <i class="fas fa-magic"></i>
                                             </div>
@@ -1870,12 +2011,12 @@
             `;
         }
         
-        function selectDataSource(source) {
+        function selectDataSource(source, element) {
             appState.dataConfig.source = source;
             document.querySelectorAll('#page-container .option-card').forEach(card => {
                 card.classList.remove('selected');
             });
-            event.target.closest('.option-card').classList.add('selected');
+            element.classList.add('selected');
             document.getElementById('data-source-config').style.display = 'block';
             updateDataStats();
         }
@@ -1991,27 +2132,27 @@
                                 <div class="info-panel">
                                     <h4 style="margin-bottom: 15px;"><i class="fas fa-tasks"></i> 預處理任務清單</h4>
                                     <ul class="checklist" id="preprocessing-checklist">
-                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}" onclick="toggleChecklistItem(this)">
+                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}">
                                             <div class="checklist-icon">${appState.dataConfig.processed ? '<i class="fas fa-check"></i>' : ''}</div>
                                             <span>數據清洗（去重、去噪、格式統一）</span>
                                         </li>
-                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}" onclick="toggleChecklistItem(this)">
+                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}">
                                             <div class="checklist-icon">${appState.dataConfig.processed ? '<i class="fas fa-check"></i>' : ''}</div>
                                             <span>${isTextModel ? '文本標註（情感、意圖、實體識別）' : '圖像標註（類別、描述、標籤）'}</span>
                                         </li>
-                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}" onclick="toggleChecklistItem(this)">
+                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}">
                                             <div class="checklist-icon">${appState.dataConfig.processed ? '<i class="fas fa-check"></i>' : ''}</div>
                                             <span>數據增強（${isTextModel ? '同義詞替換、回譯' : '旋轉、裁剪、顏色調整'}）</span>
                                         </li>
-                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}" onclick="toggleChecklistItem(this)">
+                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}">
                                             <div class="checklist-icon">${appState.dataConfig.processed ? '<i class="fas fa-check"></i>' : ''}</div>
                                             <span>數據分割（訓練集70%、驗證集15%、測試集15%）</span>
                                         </li>
-                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}" onclick="toggleChecklistItem(this)">
+                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}">
                                             <div class="checklist-icon">${appState.dataConfig.processed ? '<i class="fas fa-check"></i>' : ''}</div>
                                             <span>數據平衡處理（避免類別不平衡）</span>
                                         </li>
-                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}" onclick="toggleChecklistItem(this)">
+                                        <li class="checklist-item ${appState.dataConfig.processed ? 'completed' : ''}">
                                             <div class="checklist-icon">${appState.dataConfig.processed ? '<i class="fas fa-check"></i>' : ''}</div>
                                             <span>創建數據加載器（批次處理配置）</span>
                                         </li>
@@ -2207,10 +2348,6 @@
             `;
         }
         
-        function toggleChecklistItem(item) {
-            // 僅用於顯示，實際狀態由處理過程控制
-        }
-        
         function updateAugmentation(value) {
             document.getElementById('augmentation-value').textContent = value + '倍';
             appState.dataConfig.augmentation = parseInt(value);
@@ -2274,7 +2411,7 @@
                     document.getElementById('preprocess-progress-bar').textContent = Math.round(totalProgress) + '%';
                     
                     // 自動勾選對應的檢查項
-                    const checklistItems = document.querySelectorAll('.checklist-item');
+                    const checklistItems = document.querySelectorAll('#preprocessing-checklist .checklist-item');
                     if (checklistItems[currentTask - 1]) {
                         checklistItems[currentTask - 1].classList.add('completed');
                         checklistItems[currentTask - 1].querySelector('.checklist-icon').innerHTML = '<i class="fas fa-check"></i>';
@@ -2292,15 +2429,13 @@
             const augmentation = appState.dataConfig.augmentation || 2;
             const finalSize = totalSize * augmentation;
             
-            document.querySelectorAll('#train-count').forEach(el => {
-                el.textContent = formatNumber(Math.floor(finalSize * 0.7));
-            });
-            document.querySelectorAll('#val-count').forEach(el => {
-                el.textContent = formatNumber(Math.floor(finalSize * 0.15));
-            });
-            document.querySelectorAll('#test-count').forEach(el => {
-                el.textContent = formatNumber(Math.floor(finalSize * 0.15));
-            });
+            const trainCount = document.getElementById('train-count');
+            const valCount = document.getElementById('val-count');
+            const testCount = document.getElementById('test-count');
+            
+            if (trainCount) trainCount.textContent = formatNumber(Math.floor(finalSize * 0.7));
+            if (valCount) valCount.textContent = formatNumber(Math.floor(finalSize * 0.15));
+            if (testCount) testCount.textContent = formatNumber(Math.floor(finalSize * 0.15));
         }
         
         function updateQualityCheck() {
@@ -2349,21 +2484,21 @@
                                 <div class="form-group">
                                     <label class="form-label">選擇訓練框架</label>
                                     <div class="option-cards">
-                                        <div class="option-card ${appState.environmentConfig.framework === 'pytorch' ? 'selected' : ''}" onclick="selectFramework('pytorch')">
+                                        <div class="option-card ${appState.environmentConfig.framework === 'pytorch' ? 'selected' : ''}" onclick="selectFramework('pytorch', this)">
                                             <div class="option-icon" style="background: linear-gradient(135deg, #EE4C2C, #FF6B35);">
                                                 <i class="fas fa-fire"></i>
                                             </div>
                                             <div class="option-title">PyTorch</div>
                                             <div class="option-desc">靈活、動態計算圖，研究首選</div>
                                         </div>
-                                        <div class="option-card ${appState.environmentConfig.framework === 'tensorflow' ? 'selected' : ''}" onclick="selectFramework('tensorflow')">
+                                        <div class="option-card ${appState.environmentConfig.framework === 'tensorflow' ? 'selected' : ''}" onclick="selectFramework('tensorflow', this)">
                                             <div class="option-icon" style="background: linear-gradient(135deg, #FF6F00, #FFA726);">
                                                 <i class="fas fa-brain"></i>
                                             </div>
                                             <div class="option-title">TensorFlow</div>
                                             <div class="option-desc">成熟、生產級，部署便利</div>
                                         </div>
-                                        <div class="option-card ${appState.environmentConfig.framework === 'jax' ? 'selected' : ''}" onclick="selectFramework('jax')">
+                                        <div class="option-card ${appState.environmentConfig.framework === 'jax' ? 'selected' : ''}" onclick="selectFramework('jax', this)">
                                             <div class="option-icon" style="background: linear-gradient(135deg, var(--info), var(--primary));">
                                                 <i class="fas fa-bolt"></i>
                                             </div>
@@ -2605,12 +2740,12 @@
             `;
         }
         
-        function selectFramework(framework) {
+        function selectFramework(framework, element) {
             appState.environmentConfig.framework = framework;
             document.querySelectorAll('#page-container .option-card').forEach(card => {
                 card.classList.remove('selected');
             });
-            event.target.closest('.option-card').classList.add('selected');
+            element.classList.add('selected');
             document.getElementById('hardware-config').style.display = 'block';
             updateSystemInfo();
         }
@@ -3186,7 +3321,7 @@ class DiffusionModel(nn.Module):
                                 
                                 <div class="form-group">
                                     <label class="form-label">優化器 (Optimizer)</label>
-                                    <select class="form-select" id="optimizer-select" onchange="updateOptimizer()">
+                                    <select class="form-select" id="optimizer-select" onchange="updateTrainingConfig()">
                                         <option value="adam" ${appState.trainingConfig.optimizer === 'adam' ? 'selected' : ''}>Adam (自適應學習率，最常用)</option>
                                         <option value="adamw" ${appState.trainingConfig.optimizer === 'adamw' ? 'selected' : ''}>AdamW (帶權重衰減的Adam)</option>
                                         <option value="sgd" ${appState.trainingConfig.optimizer === 'sgd' ? 'selected' : ''}>SGD (隨機梯度下降，經典)</option>
@@ -3197,7 +3332,7 @@ class DiffusionModel(nn.Module):
                                 
                                 <div class="form-group">
                                     <label class="form-label">學習率調度策略</label>
-                                    <select class="form-select" id="scheduler-select" onchange="updateScheduler()">
+                                    <select class="form-select" id="scheduler-select" onchange="updateTrainingConfig()">
                                         <option value="constant" ${appState.trainingConfig.scheduler === 'constant' ? 'selected' : ''}>固定學習率</option>
                                         <option value="linear" ${appState.trainingConfig.scheduler === 'linear' ? 'selected' : ''}>線性衰減</option>
                                         <option value="cosine" ${appState.trainingConfig.scheduler === 'cosine' ? 'selected' : ''}>餘弦退火</option>
@@ -3211,14 +3346,14 @@ class DiffusionModel(nn.Module):
                                     <div style="background: var(--bg-input); padding: 15px; border-radius: 10px;">
                                         <div style="margin-bottom: 10px;">
                                             <label style="font-size: 0.85rem; color: var(--text-secondary);">Dropout率</label>
-                                            <input type="range" class="slider" min="0" max="0.5" value="${appState.trainingConfig.dropout || 0.1}" step="0.05" 
-                                                   oninput="this.nextElementSibling.textContent = this.value; updateTrainingConfig()">
+                                            <input type="range" class="slider" id="dropout-slider" min="0" max="0.5" value="${appState.trainingConfig.dropout || 0.1}" step="0.05" 
+                                                   oninput="appState.trainingConfig.dropout = parseFloat(this.value); this.nextElementSibling.textContent = this.value; updateTrainingConfig()">
                                             <span style="color: var(--primary); font-weight: 600;">${appState.trainingConfig.dropout || 0.1}</span>
                                         </div>
                                         <div>
                                             <label style="font-size: 0.85rem; color: var(--text-secondary);">權重衰減</label>
-                                            <input type="range" class="slider" min="0" max="0.1" value="${appState.trainingConfig.weightDecay || 0.01}" step="0.01" 
-                                                   oninput="this.nextElementSibling.textContent = this.value; updateTrainingConfig()">
+                                            <input type="range" class="slider" id="weight-decay-slider" min="0" max="0.1" value="${appState.trainingConfig.weightDecay || 0.01}" step="0.01" 
+                                                   oninput="appState.trainingConfig.weightDecay = parseFloat(this.value); this.nextElementSibling.textContent = this.value; updateTrainingConfig()">
                                             <span style="color: var(--primary); font-weight: 600;">${appState.trainingConfig.weightDecay || 0.01}</span>
                                         </div>
                                     </div>
@@ -3228,13 +3363,13 @@ class DiffusionModel(nn.Module):
                                     <label class="form-label">早停策略 (Early Stopping)</label>
                                     <div style="background: var(--bg-input); padding: 15px; border-radius: 10px;">
                                         <label style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
-                                            <input type="checkbox" id="early-stop-check" ${appState.trainingConfig.earlyStopping ? 'checked' : ''} onchange="updateTrainingConfig()">
+                                            <input type="checkbox" id="early-stop-check" ${appState.trainingConfig.earlyStopping ? 'checked' : ''} onchange="appState.trainingConfig.earlyStopping = this.checked; updateTrainingConfig()">
                                             <span>啟用早停（驗證集性能不再提升時停止訓練）</span>
                                         </label>
                                         <div style="margin-left: 30px;">
                                             <label style="font-size: 0.85rem; color: var(--text-secondary);">耐心值（Patience）</label>
-                                            <input type="number" class="form-input" value="${appState.trainingConfig.patience || 10}" min="1" max="50" 
-                                                   style="width: 100px; margin-top: 5px;" oninput="updateTrainingConfig()">
+                                            <input type="number" class="form-input" id="patience-input" value="${appState.trainingConfig.patience || 10}" min="1" max="50" 
+                                                   style="width: 100px; margin-top: 5px;" oninput="appState.trainingConfig.patience = parseInt(this.value); updateTrainingConfig()">
                                             <div class="form-hint">連續多少輪沒有改善後停止</div>
                                         </div>
                                     </div>
@@ -3389,21 +3524,13 @@ class DiffusionModel(nn.Module):
             updateTrainingConfig();
         }
         
-        function updateOptimizer() {
-            appState.trainingConfig.optimizer = document.getElementById('optimizer-select').value;
-            updateTrainingConfig();
-        }
-        
-        function updateScheduler() {
-            appState.trainingConfig.scheduler = document.getElementById('scheduler-select').value;
-            updateTrainingConfig();
-        }
-        
         function updateTrainingConfig() {
-            appState.trainingConfig.dropout = parseFloat(document.querySelector('input[type="range"][min="0"][max="0.5"]').value);
-            appState.trainingConfig.weightDecay = parseFloat(document.querySelector('input[type="range"][min="0"][max="0.1"]').value);
-            appState.trainingConfig.earlyStopping = document.getElementById('early-stop-check').checked;
-            appState.trainingConfig.patience = parseInt(document.querySelector('input[type="number"]').value);
+            // 獲取優化器和調度器選擇
+            const optimizerSelect = document.getElementById('optimizer-select');
+            const schedulerSelect = document.getElementById('scheduler-select');
+            
+            if (optimizerSelect) appState.trainingConfig.optimizer = optimizerSelect.value;
+            if (schedulerSelect) appState.trainingConfig.scheduler = schedulerSelect.value;
             
             updateTrainingConfigSummary();
             updateTrainingStats();
@@ -3487,100 +3614,177 @@ class DiffusionModel(nn.Module):
             }, 800);
         }
         
-        // ==================== 階段7-12的函數由於篇幅限制，將以類似模式實現 ====================
-        // 這裡提供第7階段的實現示例，其他階段可以按照相同模式擴展
-        
+        // ==================== 階段7: 訓練前驗證 ====================
         function loadStage7() {
             const container = document.getElementById('page-container');
             
             container.innerHTML = `
                 <div class="page active">
-                    <div class="card">
-                        <div class="card-title">
-                            <i class="fas fa-check-circle"></i>
-                            訓練前驗證與檢查
-                        </div>
-                        <div class="card-subtitle">
-                            在開始訓練前，需要進行全面的檢查以確保一切配置正確。這可以避免浪費時間和資源。
-                        </div>
-                        
-                        <div class="simulation-panel">
-                            <div class="simulation-title">
-                                <i class="fas fa-search"></i> 驗證範圍
+                    <div class="main-content">
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-check-circle"></i>
+                                    訓練前驗證與檢查
+                                </div>
+                                <div class="card-subtitle">
+                                    在開始訓練前，需要進行全面的檢查以確保一切配置正確。這可以避免浪費時間和資源。
+                                </div>
+                                
+                                <div class="simulation-panel">
+                                    <div class="simulation-title">
+                                        <i class="fas fa-search"></i> 驗證範圍
+                                    </div>
+                                    <div class="step-detail">
+                                        <p><strong>數據驗證：</strong>檢查數據格式、大小、質量</p>
+                                        <p><strong>模型驗證：</strong>檢查架構、參數、初始化</p>
+                                        <p><strong>環境驗證：</strong>檢查硬件、軟件、依賴項</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="info-panel">
+                                    <h4 style="margin-bottom: 15px;"><i class="fas fa-tasks"></i> 驗證檢查清單</h4>
+                                    <ul class="checklist" id="validation-checklist">
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>數據加載測試</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>模型前向傳播測試</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>內存占用檢查</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>梯度計算驗證</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>訓練腳本語法檢查</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>檢查點保存路徑驗證</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>日誌記錄配置檢查</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>GPU/TPU可用性測試</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                                
+                                <div class="form-group" style="margin-top: 25px;">
+                                    <button class="btn btn-primary btn-full" onclick="runValidation()" id="validation-btn" ${appState.validationConfig.passed ? 'disabled' : ''}>
+                                        <i class="fas ${appState.validationConfig.passed ? 'fa-check' : 'fa-play'}"></i> ${appState.validationConfig.passed ? '驗證完成' : '開始驗證檢查'}
+                                    </button>
+                                </div>
+                                
+                                <div id="validation-log" style="display: ${appState.validationConfig.passed ? 'block' : 'none'}; margin-top: 20px;">
+                                    <label class="form-label">驗證日誌</label>
+                                    <div class="log-viewer" id="validation-log-viewer"></div>
+                                </div>
+                                
+                                <div id="validation-results" style="display: ${appState.validationConfig.passed ? 'block' : 'none'}; margin-top: 20px;"></div>
                             </div>
-                            <div class="step-detail">
-                                <p><strong>數據驗證：</strong>檢查數據格式、大小、質量</p>
-                                <p><strong>模型驗證：</strong>檢查架構、參數、初始化</p>
-                                <p><strong>環境驗證：</strong>檢查硬件、軟件、依賴項</p>
+                        </div>
+                        
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-chart-line"></i>
+                                    系統健康狀態
+                                </div>
+                                <div id="system-health">
+                                    ${getSystemHealth()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                    常見問題檢查
+                                </div>
+                                <div id="common-issues">
+                                    ${getCommonIssues()}
+                                </div>
                             </div>
                         </div>
-                        
-                        <div class="info-panel">
-                            <h4 style="margin-bottom: 15px;"><i class="fas fa-tasks"></i> 驗證檢查清單</h4>
-                            <ul class="checklist" id="validation-checklist">
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>數據加載測試</span>
-                                </li>
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>模型前向傳播測試</span>
-                                </li>
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>內存占用檢查</span>
-                                </li>
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>梯度計算驗證</span>
-                                </li>
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>訓練腳本語法檢查</span>
-                                </li>
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>檢查點保存路徑驗證</span>
-                                </li>
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>日誌記錄配置檢查</span>
-                                </li>
-                                <li class="checklist-item ${appState.validationConfig.passed ? 'completed' : ''}">
-                                    <div class="checklist-icon">${appState.validationConfig.passed ? '<i class="fas fa-check"></i>' : ''}</div>
-                                    <span>GPU/TPU可用性測試</span>
-                                </li>
-                            </ul>
-                        </div>
-                        
-                        <div class="form-group" style="margin-top: 25px;">
-                            <button class="btn btn-primary btn-full" onclick="runValidation()" id="validation-btn" ${appState.validationConfig.passed ? 'disabled' : ''}>
-                                <i class="fas ${appState.validationConfig.passed ? 'fa-check' : 'fa-play'}"></i> ${appState.validationConfig.passed ? '驗證完成' : '開始驗證檢查'}
-                            </button>
-                        </div>
-                        
-                        <div id="validation-log" style="display: ${appState.validationConfig.passed ? 'block' : 'none'}; margin-top: 20px;">
-                            <label class="form-label">驗證日誌</label>
-                            <div class="log-viewer" id="validation-log-viewer"></div>
-                        </div>
-                        
-                        <div id="validation-results" style="display: ${appState.validationConfig.passed ? 'block' : 'none'}; margin-top: 20px;"></div>
-                        
-                        <div class="control-bar" style="margin-top: 30px;">
-                            <button class="btn btn-secondary" onclick="loadStage(6)">
-                                <i class="fas fa-arrow-left"></i> 上一步
-                            </button>
-                            <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage7" ${!appState.validationConfig.passed ? 'disabled' : ''}>
-                                <i class="fas fa-arrow-right"></i> 下一步：開始訓練
-                            </button>
-                        </div>
+                    </div>
+                    
+                    <div class="control-bar">
+                        <button class="btn btn-secondary" onclick="loadStage(6)">
+                            <i class="fas fa-arrow-left"></i> 上一步
+                        </button>
+                        <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage7" ${!appState.validationConfig.passed ? 'disabled' : ''}>
+                            <i class="fas fa-arrow-right"></i> 下一步：開始訓練
+                        </button>
                     </div>
                 </div>
             `;
             
             if (appState.validationConfig.passed) {
-                document.getElementById('validation-results').innerHTML = getValidationResults();
+                const resultsContainer = document.getElementById('validation-results');
+                if (resultsContainer) {
+                    resultsContainer.innerHTML = getValidationResults();
+                }
             }
+        }
+        
+        function getSystemHealth() {
+            if (!appState.validationConfig.passed) {
+                return `
+                    <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
+                        <i class="fas fa-heartbeat" style="font-size: 2rem; margin-bottom: 15px; opacity: 0.3;"></i>
+                        <p>完成驗證檢查後，這裡將顯示系統健康狀態</p>
+                    </div>
+                `;
+            }
+            
+            return `
+                <div class="stat-cards">
+                    <div class="stat-card">
+                        <div class="stat-label">數據健康</div>
+                        <div class="stat-value" style="color: var(--success);">95%</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">模型健康</div>
+                        <div class="stat-value" style="color: var(--success);">98%</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">環境健康</div>
+                        <div class="stat-value" style="color: var(--success);">99%</div>
+                    </div>
+                </div>
+                <div class="success-panel" style="margin-top: 15px;">
+                    <p style="font-size: 0.9rem;">所有系統組件健康，可以開始訓練。</p>
+                </div>
+            `;
+        }
+        
+        function getCommonIssues() {
+            const issues = [
+                '• 數據格式不匹配',
+                '• 內存不足錯誤',
+                '• 版本衝突問題',
+                '• 權限設置錯誤',
+                '• 網絡連接問題'
+            ];
+            
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    ${issues.map(issue => `<p style="margin-bottom: 8px;">${issue}</p>`).join('')}
+                </div>
+                <div class="info-panel" style="margin-top: 15px;">
+                    <p style="font-size: 0.9rem;">驗證過程會自動檢查這些常見問題。</p>
+                </div>
+            `;
         }
         
         function getValidationResults() {
@@ -3617,6 +3821,7 @@ class DiffusionModel(nn.Module):
             const resultsContainer = document.getElementById('validation-results');
             const checklistItems = document.querySelectorAll('#validation-checklist .checklist-item');
             const nextBtn = document.getElementById('next-stage7');
+            const systemHealth = document.getElementById('system-health');
             
             if (appState.validationConfig.passed) return;
             
@@ -3648,6 +3853,10 @@ class DiffusionModel(nn.Module):
                     
                     resultsContainer.style.display = 'block';
                     resultsContainer.innerHTML = getValidationResults();
+                    
+                    if (systemHealth) {
+                        systemHealth.innerHTML = getSystemHealth();
+                    }
                     return;
                 }
                 
@@ -3670,419 +3879,2316 @@ class DiffusionModel(nn.Module):
             runTest();
         }
         
-        // ==================== 階段8-12的加載函數 ====================
-        // 由於篇幅限制，這裡只提供函數框架，實際實現需要根據具體需求擴展
-        
+        // ==================== 階段8: 模型訓練執行 ====================
         function loadStage8() {
-            // 模型訓練執行
             const container = document.getElementById('page-container');
+            const isTextModel = appState.projectData.type === 'text';
+            
             container.innerHTML = `
                 <div class="page active">
-                    <div class="card">
-                        <div class="card-title">
-                            <i class="fas fa-brain"></i>
-                            模型訓練執行
+                    <div class="main-content">
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-brain"></i>
+                                    模型訓練執行
+                                </div>
+                                <div class="card-subtitle">
+                                    訓練過程可能需要數小時到數週。請密切監控訓練指標，必要時調整參數。
+                                </div>
+                                
+                                <div class="simulation-panel">
+                                    <div class="simulation-title">
+                                        <i class="fas fa-tachometer-alt"></i> 訓練概覽
+                                    </div>
+                                    <div class="step-detail">
+                                        <p><strong>訓練狀態：</strong>${appState.trainingResults.trained ? '已完成' : '準備開始'}</p>
+                                        <p><strong>總訓練輪數：</strong>${appState.trainingConfig.epochs} 輪</p>
+                                        <p><strong>當前進度：</strong>${appState.trainingResults.trained ? '100%' : '0%'}</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="chart-container">
+                                    <canvas id="training-chart"></canvas>
+                                </div>
+                                
+                                <div class="hardware-monitor">
+                                    <h4 style="margin-bottom: 15px; color: var(--primary);">
+                                        <i class="fas fa-microchip"></i> 硬件監控
+                                    </h4>
+                                    <div style="margin-bottom: 15px;">
+                                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                            <span>GPU 使用率</span>
+                                            <span id="gpu-usage">0%</span>
+                                        </div>
+                                        <div class="monitor-bar">
+                                            <div class="monitor-fill" id="gpu-usage-bar" style="width: 0%;"></div>
+                                        </div>
+                                    </div>
+                                    <div style="margin-bottom: 15px;">
+                                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                            <span>GPU 記憶體</span>
+                                            <span id="gpu-memory">0 GB / ${Math.ceil(appState.modelConfig.parameters * 4 / 1e9)} GB</span>
+                                        </div>
+                                        <div class="monitor-bar">
+                                            <div class="monitor-fill" id="gpu-memory-bar" style="width: 0%;"></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                            <span>訓練速度</span>
+                                            <span id="training-speed">0 樣本/秒</span>
+                                        </div>
+                                        <div class="monitor-bar">
+                                            <div class="monitor-fill" id="training-speed-bar" style="width: 0%;"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="info-panel" style="margin-top: 20px;">
+                                    <h4 style="margin-bottom: 10px;"><i class="fas fa-chart-line"></i> 訓練指標</h4>
+                                    <div class="stat-cards">
+                                        <div class="stat-card">
+                                            <div class="stat-label">當前損失</div>
+                                            <div class="stat-value" id="current-loss">${appState.trainingResults.trained ? appState.trainingResults.loss.toFixed(4) : '0.0000'}</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-label">當前準確率</div>
+                                            <div class="stat-value" id="current-accuracy">${appState.trainingResults.trained ? appState.trainingResults.accuracy.toFixed(1) + '%' : '0.0%'}</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-label">已訓練輪數</div>
+                                            <div class="stat-value" id="current-epoch">${appState.trainingResults.trained ? appState.trainingResults.epochs : '0'}/${appState.trainingConfig.epochs}</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="form-group" style="margin-top: 25px;">
+                                    <button class="btn btn-success btn-full" onclick="startTraining()" id="training-btn" ${appState.trainingResults.trained ? 'disabled' : ''}>
+                                        <i class="fas ${appState.trainingResults.trained ? 'fa-check' : 'fa-play'}"></i> ${appState.trainingResults.trained ? '訓練完成' : '開始訓練'}
+                                    </button>
+                                </div>
+                                
+                                <div id="training-log" style="display: ${appState.trainingResults.trained ? 'block' : 'none'}; margin-top: 20px;">
+                                    <label class="form-label">訓練日誌</label>
+                                    <div class="log-viewer" id="training-log-viewer"></div>
+                                </div>
+                            </div>
                         </div>
-                        <div class="card-subtitle">
-                            訓練過程可能需要數小時到數週。請密切監控訓練指標，必要時調整參數。
+                        
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-chart-bar"></i>
+                                    訓練進度
+                                </div>
+                                <div id="training-progress">
+                                    ${getTrainingProgress()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-cogs"></i>
+                                    訓練控制
+                                </div>
+                                <div id="training-controls">
+                                    <div style="margin-bottom: 15px;">
+                                        <label style="font-size: 0.85rem; color: var(--text-secondary);">學習率調整</label>
+                                        <select class="form-select" style="margin-top: 5px;" id="lr-adjustment">
+                                            <option value="auto">自動調整</option>
+                                            <option value="reduce">降低學習率</option>
+                                            <option value="increase">提高學習率</option>
+                                            <option value="hold">保持不變</option>
+                                        </select>
+                                    </div>
+                                    <div style="margin-bottom: 15px;">
+                                        <label style="font-size: 0.85rem; color: var(--text-secondary);">批次大小調整</label>
+                                        <select class="form-select" style="margin-top: 5px;" id="batch-adjustment">
+                                            <option value="auto">自動調整</option>
+                                            <option value="reduce">減小批次</option>
+                                            <option value="increase">增大批次</option>
+                                            <option value="hold">保持不變</option>
+                                        </select>
+                                    </div>
+                                    <button class="btn btn-warning btn-full" onclick="adjustTraining()" id="adjust-btn">
+                                        <i class="fas fa-sliders-h"></i> 應用調整
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                    訓練警告
+                                </div>
+                                <div id="training-warnings">
+                                    ${getTrainingWarnings()}
+                                </div>
+                            </div>
                         </div>
-                        <!-- 訓練界面內容 -->
-                        <div style="text-align: center; padding: 40px;">
-                            <h3 style="color: var(--primary); margin-bottom: 20px;">模型訓練階段</h3>
-                            <p style="color: var(--text-secondary); margin-bottom: 30px;">
-                                這是一個複雜的訓練過程，包括前向傳播、反向傳播、參數更新等步驟。
-                            </p>
-                            <button class="btn btn-success btn-large" onclick="simulateTraining()">
-                                <i class="fas fa-play"></i> 開始模擬訓練
-                            </button>
-                        </div>
-                        <div class="control-bar" style="margin-top: 30px;">
-                            <button class="btn btn-secondary" onclick="loadStage(7)">
-                                <i class="fas fa-arrow-left"></i> 上一步
-                            </button>
-                            <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage8" disabled>
-                                <i class="fas fa-arrow-right"></i> 下一步：模型評估
-                            </button>
-                        </div>
+                    </div>
+                    
+                    <div class="control-bar">
+                        <button class="btn btn-secondary" onclick="loadStage(7)">
+                            <i class="fas fa-arrow-left"></i> 上一步
+                        </button>
+                        <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage8" ${!appState.trainingResults.trained ? 'disabled' : ''}>
+                            <i class="fas fa-arrow-right"></i> 下一步：模型評估
+                        </button>
                     </div>
                 </div>
             `;
+            
+            // 初始化圖表
+            if (!appState.trainingChart) {
+                setTimeout(() => {
+                    initTrainingChart();
+                }, 100);
+            }
         }
         
-        function loadStage9() {
-            // 模型評估
-            const container = document.getElementById('page-container');
-            container.innerHTML = `
-                <div class="page active">
-                    <div class="card">
-                        <div class="card-title">
-                            <i class="fas fa-chart-bar"></i>
-                            模型評估與測試
-                        </div>
-                        <div class="card-subtitle">
-                            全面評估模型性能，發現問題並進行改進。
-                        </div>
-                        <!-- 評估界面內容 -->
-                        <div style="text-align: center; padding: 40px;">
-                            <h3 style="color: var(--primary); margin-bottom: 20px;">模型評估階段</h3>
-                            <p style="color: var(--text-secondary); margin-bottom: 30px;">
-                                對訓練好的模型進行性能測試、質量評估和錯誤分析。
-                            </p>
-                            <button class="btn btn-warning btn-large" onclick="simulateEvaluation()">
-                                <i class="fas fa-chart-line"></i> 開始評估
-                            </button>
-                        </div>
-                        <div class="control-bar" style="margin-top: 30px;">
-                            <button class="btn btn-secondary" onclick="loadStage(8)">
-                                <i class="fas fa-arrow-left"></i> 上一步
-                            </button>
-                            <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage9" disabled>
-                                <i class="fas fa-arrow-right"></i> 下一步：模型優化
-                            </button>
-                        </div>
+        function getTrainingProgress() {
+            if (!appState.trainingResults.trained) {
+                return `
+                    <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
+                        <i class="fas fa-hourglass-start" style="font-size: 2rem; margin-bottom: 15px; opacity: 0.3;"></i>
+                        <p>開始訓練後，這裡將顯示實時進度</p>
                     </div>
-                </div>
-            `;
-        }
-        
-        function loadStage10() {
-            // 模型優化
-            const container = document.getElementById('page-container');
-            container.innerHTML = `
-                <div class="page active">
-                    <div class="card">
-                        <div class="card-title">
-                            <i class="fas fa-magic"></i>
-                            模型優化與除錯改善
-                        </div>
-                        <div class="card-subtitle">
-                            基於評估結果改進模型性能。
-                        </div>
-                        <!-- 優化界面內容 -->
-                        <div style="text-align: center; padding: 40px;">
-                            <h3 style="color: var(--primary); margin-bottom: 20px;">模型優化階段</h3>
-                            <p style="color: var(--text-secondary); margin-bottom: 30px;">
-                                進行超參數調優、模型剪枝、量化等優化操作。
-                            </p>
-                            <button class="btn btn-info btn-large" onclick="simulateOptimization()">
-                                <i class="fas fa-magic"></i> 開始優化
-                            </button>
-                        </div>
-                        <div class="control-bar" style="margin-top: 30px;">
-                            <button class="btn btn-secondary" onclick="loadStage(9)">
-                                <i class="fas fa-arrow-left"></i> 上一步
-                            </button>
-                            <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage10" disabled>
-                                <i class="fas fa-arrow-right"></i> 下一步：倫理審查
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-        
-        function loadStage11() {
-            // 倫理審查
-            const container = document.getElementById('page-container');
-            container.innerHTML = `
-                <div class="page active">
-                    <div class="card">
-                        <div class="card-title">
-                            <i class="fas fa-shield-alt"></i>
-                            AI倫理審查與教導訓練
-                        </div>
-                        <div class="card-subtitle">
-                            確保AI模型符合倫理標準。
-                        </div>
-                        <!-- 倫理審查界面內容 -->
-                        <div style="text-align: center; padding: 40px;">
-                            <h3 style="color: var(--primary); margin-bottom: 20px;">倫理審查階段</h3>
-                            <p style="color: var(--text-secondary); margin-bottom: 30px;">
-                                進行安全性測試、偏見檢測和倫理訓練。
-                            </p>
-                            <button class="btn btn-warning btn-large" onclick="simulateEthicsReview()">
-                                <i class="fas fa-shield-alt"></i> 開始倫理審查
-                            </button>
-                        </div>
-                        <div class="control-bar" style="margin-top: 30px;">
-                            <button class="btn btn-secondary" onclick="loadStage(10)">
-                                <i class="fas fa-arrow-left"></i> 上一步
-                            </button>
-                            <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage11" disabled>
-                                <i class="fas fa-arrow-right"></i> 下一步：部署發布
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-        
-        function loadStage12() {
-            // 部署發布
-            const container = document.getElementById('page-container');
-            container.innerHTML = `
-                <div class="page active">
-                    <div class="card">
-                        <div class="card-title">
-                            <i class="fas fa-cloud-upload-alt"></i>
-                            模型部署與發布
-                        </div>
-                        <div class="card-subtitle">
-                            將訓練好的模型部署為可用服務。
-                        </div>
-                        <!-- 部署界面內容 -->
-                        <div style="text-align: center; padding: 40px;">
-                            <h3 style="color: var(--primary); margin-bottom: 20px;">部署發布階段</h3>
-                            <p style="color: var(--text-secondary); margin-bottom: 30px;">
-                                配置API服務、監控系統和維護計劃。
-                            </p>
-                            <button class="btn btn-success btn-large" onclick="simulateDeployment()">
-                                <i class="fas fa-rocket"></i> 開始部署
-                            </button>
-                        </div>
-                        <div class="control-bar" style="margin-top: 30px;">
-                            <button class="btn btn-secondary" onclick="loadStage(11)">
-                                <i class="fas fa-arrow-left"></i> 上一步
-                            </button>
-                            <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage12" disabled>
-                                <i class="fas fa-check"></i> 完成項目
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-        
-        // ==================== 模擬訓練相關函數 ====================
-        function simulateTraining() {
-            showModal('模型訓練', `
-                <div class="info-panel">
-                    <h4 style="margin-bottom: 15px;"><i class="fas fa-brain"></i> 訓練模擬</h4>
+                `;
+            }
+            
+            return `
+                <div class="success-panel">
+                    <h4 style="color: var(--success); margin-bottom: 15px;">
+                        <i class="fas fa-check-circle"></i> 訓練完成
+                    </h4>
                     <div class="progress-bar-container">
-                        <div class="progress-bar" id="training-sim-progress" style="width: 0%;">0%</div>
+                        <div class="progress-bar" style="width: 100%;">100%</div>
                     </div>
-                    <div class="log-viewer" id="training-sim-log" style="margin-top: 15px; max-height: 300px;"></div>
+                    <p style="margin-top: 15px; font-size: 0.9rem;">
+                        訓練已完成！最終準確率: <strong>${appState.trainingResults.accuracy.toFixed(1)}%</strong><br>
+                        最終損失: <strong>${appState.trainingResults.loss.toFixed(4)}</strong>
+                    </p>
                 </div>
-            `);
+            `;
+        }
+        
+        function getTrainingWarnings() {
+            const warnings = [];
             
-            const progressBar = document.getElementById('training-sim-progress');
-            const logViewer = document.getElementById('training-sim-log');
+            if (appState.trainingConfig.learningRate > 0.01) {
+                warnings.push('<p style="margin-bottom: 10px;">• 學習率過高，可能導致訓練不穩定</p>');
+            }
             
-            const steps = [
-                '初始化訓練環境...',
-                '加載預訓練權重...',
-                '準備數據加載器...',
-                '開始第1輪訓練...',
-                '前向傳播計算...',
-                '計算損失函數...',
-                '反向傳播更新...',
-                '驗證集評估...',
-                '調整學習率...',
-                '保存檢查點...',
-                '訓練完成！'
-            ];
+            if (appState.modelConfig.parameters > 10000000000 && appState.environmentConfig.hardware === 'single-gpu') {
+                warnings.push('<p style="margin-bottom: 10px;">• 模型過大，單個GPU可能內存不足</p>');
+            }
             
-            let currentStep = 0;
+            if (appState.trainingConfig.batchSize > 256) {
+                warnings.push('<p style="margin-bottom: 10px;">• 批次大小過大，可能導致梯度爆炸</p>');
+            }
+            
+            if (warnings.length === 0) {
+                return `
+                    <div class="success-panel">
+                        <p style="font-size: 0.9rem;">沒有發現明顯的訓練問題，可以開始訓練。</p>
+                    </div>
+                `;
+            }
+            
+            return `
+                <div class="warning-panel">
+                    <h4 style="margin-bottom: 10px; color: var(--warning);">潛在問題</h4>
+                    ${warnings.join('')}
+                </div>
+            `;
+        }
+        
+        function initTrainingChart() {
+            const ctx = document.getElementById('training-chart');
+            if (!ctx) return;
+            
+            appState.trainingChart = new Chart(ctx.getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: '訓練損失',
+                            data: [],
+                            borderColor: '#ff006e',
+                            backgroundColor: 'rgba(255, 0, 110, 0.1)',
+                            tension: 0.1
+                        },
+                        {
+                            label: '驗證損失',
+                            data: [],
+                            borderColor: '#00bbf9',
+                            backgroundColor: 'rgba(0, 187, 249, 0.1)',
+                            tension: 0.1
+                        },
+                        {
+                            label: '訓練準確率',
+                            data: [],
+                            borderColor: '#38b000',
+                            backgroundColor: 'rgba(56, 176, 0, 0.1)',
+                            tension: 0.1,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: '訓練輪數'
+                            }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            title: {
+                                display: true,
+                                text: '損失值'
+                            },
+                            min: 0,
+                            max: 3
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: {
+                                display: true,
+                                text: '準確率 (%)'
+                            },
+                            min: 0,
+                            max: 100,
+                            grid: {
+                                drawOnChartArea: false,
+                            },
+                        }
+                    }
+                }
+            });
+        }
+        
+        function updateTrainingChart(epoch, trainLoss, valLoss, accuracy) {
+            if (!appState.trainingChart) return;
+            
+            const chart = appState.trainingChart;
+            chart.data.labels.push(`第${epoch}輪`);
+            chart.data.datasets[0].data.push(trainLoss);
+            chart.data.datasets[1].data.push(valLoss);
+            chart.data.datasets[2].data.push(accuracy);
+            
+            // 保持最多顯示20個數據點
+            if (chart.data.labels.length > 20) {
+                chart.data.labels.shift();
+                chart.data.datasets.forEach(dataset => dataset.data.shift());
+            }
+            
+            chart.update();
+        }
+        
+        function startTraining() {
+            const btn = document.getElementById('training-btn');
+            const logContainer = document.getElementById('training-log');
+            const logViewer = document.getElementById('training-log-viewer');
+            const progressContainer = document.getElementById('training-progress');
+            const nextBtn = document.getElementById('next-stage8');
+            const currentLoss = document.getElementById('current-loss');
+            const currentAccuracy = document.getElementById('current-accuracy');
+            const currentEpoch = document.getElementById('current-epoch');
+            const gpuUsage = document.getElementById('gpu-usage');
+            const gpuUsageBar = document.getElementById('gpu-usage-bar');
+            const gpuMemory = document.getElementById('gpu-memory');
+            const gpuMemoryBar = document.getElementById('gpu-memory-bar');
+            const trainingSpeed = document.getElementById('training-speed');
+            const trainingSpeedBar = document.getElementById('training-speed-bar');
+            
+            if (appState.trainingResults.trained) return;
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 訓練中...';
+            logContainer.style.display = 'block';
+            logViewer.innerHTML = '';
+            
+            // 初始化訓練數據
+            let currentEpochNum = 0;
+            let trainLoss = 3.0;
+            let valLoss = 3.0;
+            let accuracy = 0.0;
+            
+            progressContainer.innerHTML = `
+                <div class="progress-bar-container">
+                    <div class="progress-bar" id="training-progress-bar" style="width: 0%;">0%</div>
+                </div>
+                <div style="margin-top: 15px; font-size: 0.9rem; color: var(--text-secondary);" id="current-training-task">
+                    準備開始訓練...
+                </div>
+            `;
+            
+            const progressBar = document.getElementById('training-progress-bar');
+            const currentTask = document.getElementById('current-training-task');
+            
+            // 模擬訓練過程
+            const totalEpochs = appState.trainingConfig.epochs;
             const interval = setInterval(() => {
-                if (currentStep >= steps.length) {
+                currentEpochNum++;
+                
+                // 模擬訓練進展
+                trainLoss = Math.max(0.1, trainLoss - (Math.random() * 0.1 + 0.05));
+                valLoss = Math.max(0.1, valLoss - (Math.random() * 0.08 + 0.04));
+                accuracy = Math.min(95, accuracy + (Math.random() * 3 + 2));
+                
+                // 更新圖表
+                updateTrainingChart(currentEpochNum, trainLoss, valLoss, accuracy);
+                
+                // 更新顯示
+                if (currentLoss) currentLoss.textContent = trainLoss.toFixed(4);
+                if (currentAccuracy) currentAccuracy.textContent = accuracy.toFixed(1) + '%';
+                if (currentEpoch) currentEpoch.textContent = `${currentEpochNum}/${totalEpochs}`;
+                
+                // 更新硬件監控
+                const gpuUsageValue = 70 + Math.random() * 20;
+                const gpuMemoryValue = (appState.modelConfig.parameters * 4 / 1e9) * (0.7 + Math.random() * 0.2);
+                const speedValue = 500 + Math.random() * 1000;
+                
+                if (gpuUsage) gpuUsage.textContent = gpuUsageValue.toFixed(0) + '%';
+                if (gpuUsageBar) gpuUsageBar.style.width = gpuUsageValue + '%';
+                if (gpuMemory) gpuMemory.textContent = gpuMemoryValue.toFixed(1) + ' GB / ' + Math.ceil(appState.modelConfig.parameters * 4 / 1e9) + ' GB';
+                if (gpuMemoryBar) gpuMemoryBar.style.width = (gpuMemoryValue / (appState.modelConfig.parameters * 4 / 1e9) * 100) + '%';
+                if (trainingSpeed) trainingSpeed.textContent = speedValue.toFixed(0) + ' 樣本/秒';
+                if (trainingSpeedBar) trainingSpeedBar.style.width = Math.min(100, speedValue / 15) + '%';
+                
+                // 更新進度條
+                const progress = (currentEpochNum / totalEpochs) * 100;
+                if (progressBar) progressBar.style.width = progress + '%';
+                if (progressBar) progressBar.textContent = Math.round(progress) + '%';
+                
+                // 更新日誌
+                if (currentTask) currentTask.textContent = `正在訓練第 ${currentEpochNum} 輪...`;
+                addLog(logViewer, `第 ${currentEpochNum} 輪 - 訓練損失: ${trainLoss.toFixed(4)}, 驗證損失: ${valLoss.toFixed(4)}, 準確率: ${accuracy.toFixed(1)}%`, 'info');
+                
+                // 檢查是否完成
+                if (currentEpochNum >= totalEpochs) {
                     clearInterval(interval);
-                    addLog(logViewer, '模型訓練完成！', 'success');
+                    
+                    // 完成訓練
+                    addLog(logViewer, '訓練完成！', 'success');
                     appState.trainingResults.trained = true;
-                    appState.trainingResults.accuracy = 85 + Math.random() * 10;
-                    appState.trainingResults.loss = 0.1 + Math.random() * 0.3;
-                    appState.trainingResults.epochs = appState.trainingConfig.epochs;
+                    appState.trainingResults.accuracy = accuracy;
+                    appState.trainingResults.loss = trainLoss;
+                    appState.trainingResults.epochs = totalEpochs;
+                    
+                    btn.innerHTML = '<i class="fas fa-check"></i> 訓練完成';
+                    nextBtn.disabled = false;
                     saveProgress();
                     
-                    document.getElementById('next-stage8').disabled = false;
-                    return;
+                    progressContainer.innerHTML = getTrainingProgress();
                 }
-                
-                addLog(logViewer, steps[currentStep], 'info');
-                currentStep++;
-                const progress = (currentStep / steps.length) * 100;
-                progressBar.style.width = progress + '%';
-                progressBar.textContent = Math.round(progress) + '%';
-            }, 1000);
+            }, 500); // 每0.5秒更新一次
         }
         
-        function simulateEvaluation() {
-            showModal('模型評估', `
-                <div class="info-panel">
-                    <h4 style="margin-bottom: 15px;"><i class="fas fa-chart-bar"></i> 評估模擬</h4>
-                    <div class="progress-bar-container">
-                        <div class="progress-bar" id="eval-sim-progress" style="width: 0%;">0%</div>
+        function adjustTraining() {
+            const lrAdjustment = document.getElementById('lr-adjustment').value;
+            const batchAdjustment = document.getElementById('batch-adjustment').value;
+            
+            let message = '已應用調整：';
+            
+            if (lrAdjustment === 'reduce') {
+                appState.trainingConfig.learningRate *= 0.5;
+                message += ' 學習率降低50%';
+            } else if (lrAdjustment === 'increase') {
+                appState.trainingConfig.learningRate *= 2.0;
+                message += ' 學習率提高100%';
+            }
+            
+            if (batchAdjustment === 'reduce') {
+                appState.trainingConfig.batchSize = Math.max(8, Math.floor(appState.trainingConfig.batchSize / 2));
+                message += ' 批次大小減半';
+            } else if (batchAdjustment === 'increase') {
+                appState.trainingConfig.batchSize = Math.min(1024, appState.trainingConfig.batchSize * 2);
+                message += ' 批次大小加倍';
+            }
+            
+            addLog(document.getElementById('training-log-viewer'), message, 'warning');
+            saveProgress();
+        }
+        
+        // ==================== 階段9: 模型評估 ====================
+        function loadStage9() {
+            const container = document.getElementById('page-container');
+            const isTextModel = appState.projectData.type === 'text';
+            
+            container.innerHTML = `
+                <div class="page active">
+                    <div class="main-content">
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-chart-bar"></i>
+                                    模型評估與測試
+                                </div>
+                                <div class="card-subtitle">
+                                    全面評估模型性能，發現問題並進行改進。
+                                </div>
+                                
+                                <div class="simulation-panel">
+                                    <div class="simulation-title">
+                                        <i class="fas fa-microscope"></i> 評估範圍
+                                    </div>
+                                    <div class="step-detail">
+                                        <p><strong>性能測試：</strong>準確率、速度、資源消耗</p>
+                                        <p><strong>質量評估：</strong>輸出一致性、可靠性、穩定性</p>
+                                        <p><strong>錯誤分析：</strong>識別失敗案例和模式</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="chart-container">
+                                    <canvas id="evaluation-chart"></canvas>
+                                </div>
+                                
+                                ${isTextModel ? `
+                                <div class="test-input-area">
+                                    <h4 style="margin-bottom: 15px; color: var(--primary);">
+                                        <i class="fas fa-comments"></i> 對話測試
+                                    </h4>
+                                    <div class="chat-container" id="chat-container" style="max-height: 200px; overflow-y: auto; margin-bottom: 15px;">
+                                        <div class="chat-message ai">
+                                            <strong>AI助手：</strong>您好！我是訓練好的AI助手。請問有什麼可以幫助您的？
+                                        </div>
+                                    </div>
+                                    <div style="display: flex; gap: 10px;">
+                                        <input type="text" class="form-input" id="chat-input" placeholder="輸入您的問題..." style="flex: 1;">
+                                        <button class="btn btn-primary" onclick="sendChatMessage()">
+                                            <i class="fas fa-paper-plane"></i> 發送
+                                        </button>
+                                    </div>
+                                </div>
+                                ` : `
+                                <div class="test-input-area">
+                                    <h4 style="margin-bottom: 15px; color: var(--primary);">
+                                        <i class="fas fa-image"></i> 圖像生成測試
+                                    </h4>
+                                    <div style="margin-bottom: 15px;">
+                                        <input type="text" class="form-input" id="image-prompt" placeholder="輸入圖像描述，例如：一隻在太空中的貓">
+                                    </div>
+                                    <button class="btn btn-primary btn-full" onclick="generateImage()">
+                                        <i class="fas fa-magic"></i> 生成圖像
+                                    </button>
+                                    <div class="test-result-area" id="image-result" style="display: none;">
+                                        <h5 style="margin-bottom: 10px; color: var(--primary);">生成結果</h5>
+                                        <div class="image-placeholder" style="background: var(--bg-input); border-radius: 10px; padding: 40px; text-align: center; color: var(--text-secondary);">
+                                            <i class="fas fa-image" style="font-size: 3rem; margin-bottom: 15px; opacity: 0.3;"></i>
+                                            <p>點擊"生成圖像"後，這裡將顯示生成的圖片</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                `}
+                                
+                                <div class="info-panel" style="margin-top: 20px;">
+                                    <h4 style="margin-bottom: 10px;"><i class="fas fa-calculator"></i> 評估指標</h4>
+                                    <div class="stat-cards">
+                                        <div class="stat-card">
+                                            <div class="stat-label">測試準確率</div>
+                                            <div class="stat-value" id="test-accuracy">${appState.evaluationResults.evaluated ? (appState.trainingResults.accuracy * 0.95).toFixed(1) + '%' : '待測試'}</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-label">推理速度</div>
+                                            <div class="stat-value" id="inference-speed">${appState.evaluationResults.evaluated ? '25.3 ms' : '待測試'}</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-label">模型大小</div>
+                                            <div class="stat-value" id="model-size-eval">${formatNumber(appState.modelConfig.parameters * 4)} B</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="form-group" style="margin-top: 25px;">
+                                    <button class="btn btn-warning btn-full" onclick="runEvaluation()" id="evaluation-btn" ${appState.evaluationResults.evaluated ? 'disabled' : ''}>
+                                        <i class="fas ${appState.evaluationResults.evaluated ? 'fa-check' : 'fa-chart-line'}"></i> ${appState.evaluationResults.evaluated ? '評估完成' : '開始全面評估'}
+                                    </button>
+                                </div>
+                                
+                                <div id="evaluation-log" style="display: ${appState.evaluationResults.evaluated ? 'block' : 'none'}; margin-top: 20px;">
+                                    <label class="form-label">評估日誌</label>
+                                    <div class="log-viewer" id="evaluation-log-viewer"></div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-tasks"></i>
+                                    評估項目
+                                </div>
+                                <div id="evaluation-tasks">
+                                    ${getEvaluationTasks()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                    發現的問題
+                                </div>
+                                <div id="evaluation-issues">
+                                    ${getEvaluationIssues()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-lightbulb"></i>
+                                    改進建議
+                                </div>
+                                <div id="improvement-suggestions">
+                                    ${getImprovementSuggestions()}
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="log-viewer" id="eval-sim-log" style="margin-top: 15px; max-height: 300px;"></div>
+                    
+                    <div class="control-bar">
+                        <button class="btn btn-secondary" onclick="loadStage(8)">
+                            <i class="fas fa-arrow-left"></i> 上一步
+                        </button>
+                        <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage9" ${!appState.evaluationResults.evaluated ? 'disabled' : ''}>
+                            <i class="fas fa-arrow-right"></i> 下一步：模型優化
+                        </button>
+                    </div>
                 </div>
-            `);
+            `;
             
-            const progressBar = document.getElementById('eval-sim-progress');
-            const logViewer = document.getElementById('eval-sim-log');
-            
-            const steps = [
-                '加載測試數據集...',
-                '運行性能測試...',
-                '計算準確率指標...',
-                '評估模型泛化能力...',
-                '進行壓力測試...',
-                '分析錯誤案例...',
-                '生成評估報告...',
-                '評估完成！'
+            // 初始化評估圖表
+            setTimeout(() => {
+                initEvaluationChart();
+            }, 100);
+        }
+        
+        function getEvaluationTasks() {
+            const tasks = [
+                { name: '性能基準測試', completed: appState.evaluationResults.evaluated },
+                { name: '壓力測試', completed: appState.evaluationResults.evaluated },
+                { name: '邊緣案例測試', completed: appState.evaluationResults.evaluated },
+                { name: '一致性測試', completed: appState.evaluationResults.evaluated },
+                { name: '資源使用分析', completed: appState.evaluationResults.evaluated },
+                { name: '錯誤率計算', completed: appState.evaluationResults.evaluated }
             ];
             
-            let currentStep = 0;
-            const interval = setInterval(() => {
-                if (currentStep >= steps.length) {
-                    clearInterval(interval);
-                    addLog(logViewer, '模型評估完成！', 'success');
+            return `
+                <ul class="checklist">
+                    ${tasks.map((task, index) => `
+                        <li class="checklist-item ${task.completed ? 'completed' : ''}">
+                            <div class="checklist-icon">${task.completed ? '<i class="fas fa-check"></i>' : (index + 1)}</div>
+                            <span>${task.name}</span>
+                        </li>
+                    `).join('')}
+                </ul>
+            `;
+        }
+        
+        function getEvaluationIssues() {
+            if (!appState.evaluationResults.evaluated) {
+                return `
+                    <div style="color: var(--text-secondary); font-style: italic;">
+                        完成評估後，這裡將顯示發現的問題
+                    </div>
+                `;
+            }
+            
+            const issues = [
+                '• 在長文本輸入時響應速度下降',
+                '• 對少數類別的識別準確率較低',
+                '• 高負載下內存使用過高',
+                '• 部分邊緣案例處理不當'
+            ];
+            
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    ${issues.map(issue => `<p style="margin-bottom: 8px;">${issue}</p>`).join('')}
+                </div>
+            `;
+        }
+        
+        function getImprovementSuggestions() {
+            if (!appState.evaluationResults.evaluated) {
+                return `
+                    <div style="color: var(--text-secondary); font-style: italic;">
+                        完成評估後，這裡將顯示改進建議
+                    </div>
+                `;
+            }
+            
+            const suggestions = [
+                '• 增加更多樣化的訓練數據',
+                '• 調整模型架構以提高效率',
+                '• 實施緩存機制加速推理',
+                '• 添加後處理步驟改善輸出質量'
+            ];
+            
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    ${suggestions.map(suggestion => `<p style="margin-bottom: 8px;">${suggestion}</p>`).join('')}
+                </div>
+            `;
+        }
+        
+        function initEvaluationChart() {
+            const ctx = document.getElementById('evaluation-chart');
+            if (!ctx) return;
+            
+            new Chart(ctx.getContext('2d'), {
+                type: 'radar',
+                data: {
+                    labels: ['準確率', '速度', '穩定性', '資源效率', '泛化能力', '易用性'],
+                    datasets: [{
+                        label: '模型表現',
+                        data: appState.evaluationResults.evaluated ? [85, 70, 80, 65, 75, 90] : [0, 0, 0, 0, 0, 0],
+                        backgroundColor: 'rgba(58, 134, 255, 0.2)',
+                        borderColor: '#3a86ff',
+                        pointBackgroundColor: '#3a86ff',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: '#3a86ff'
+                    }]
+                },
+                options: {
+                    scales: {
+                        r: {
+                            beginAtZero: true,
+                            max: 100,
+                            ticks: {
+                                stepSize: 20
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        function sendChatMessage() {
+            const input = document.getElementById('chat-input');
+            const chatContainer = document.getElementById('chat-container');
+            
+            if (!input.value.trim()) return;
+            
+            // 添加用戶消息
+            const userMessage = document.createElement('div');
+            userMessage.className = 'chat-message user';
+            userMessage.innerHTML = `<strong>您：</strong>${input.value}`;
+            chatContainer.appendChild(userMessage);
+            
+            // 模擬AI回應
+            setTimeout(() => {
+                const responses = [
+                    "這是一個很好的問題！基於我的訓練數據，我可以提供相關信息。",
+                    "我理解了您的問題，讓我為您詳細解釋一下。",
+                    "根據我的分析，這個問題涉及多個方面。",
+                    "我很樂意幫助您解決這個問題！",
+                    "這是一個常見的問題，讓我為您提供最佳答案。"
+                ];
+                
+                const aiMessage = document.createElement('div');
+                aiMessage.className = 'chat-message ai';
+                aiMessage.innerHTML = `<strong>AI助手：</strong>${responses[Math.floor(Math.random() * responses.length)]}`;
+                chatContainer.appendChild(aiMessage);
+                
+                // 滾動到底部
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            }, 1000);
+            
+            // 清空輸入框
+            input.value = '';
+        }
+        
+        function generateImage() {
+            const prompt = document.getElementById('image-prompt').value;
+            const resultArea = document.getElementById('image-result');
+            
+            if (!prompt.trim()) {
+                showModal('輸入提示', '<p>請輸入圖像描述。</p>');
+                return;
+            }
+            
+            resultArea.style.display = 'block';
+            const placeholder = resultArea.querySelector('.image-placeholder');
+            
+            // 模擬圖像生成過程
+            placeholder.innerHTML = '<i class="fas fa-spinner fa-spin" style="font-size: 2rem; margin-bottom: 15px;"></i><p>正在生成圖像...</p>';
+            
+            setTimeout(() => {
+                placeholder.innerHTML = `
+                    <div style="font-size: 0.9rem; margin-bottom: 10px; color: var(--text);">
+                        <strong>提示：</strong>${prompt}
+                    </div>
+                    <div style="background: linear-gradient(135deg, #3a86ff, #8338ec); width: 200px; height: 200px; border-radius: 10px; margin: 0 auto; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold;">
+                        生成的圖像
+                    </div>
+                    <p style="margin-top: 15px; font-size: 0.8rem; color: var(--text-secondary);">圖像生成完成！這是一個模擬的生成結果。</p>
+                `;
+            }, 2000);
+        }
+        
+        function runEvaluation() {
+            const btn = document.getElementById('evaluation-btn');
+            const logContainer = document.getElementById('evaluation-log');
+            const logViewer = document.getElementById('evaluation-log-viewer');
+            const nextBtn = document.getElementById('next-stage9');
+            const testAccuracy = document.getElementById('test-accuracy');
+            const inferenceSpeed = document.getElementById('inference-speed');
+            const evaluationTasks = document.getElementById('evaluation-tasks');
+            const evaluationIssues = document.getElementById('evaluation-issues');
+            const improvementSuggestions = document.getElementById('improvement-suggestions');
+            
+            if (appState.evaluationResults.evaluated) return;
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 評估中...';
+            logContainer.style.display = 'block';
+            logViewer.innerHTML = '';
+            
+            const tests = [
+                { name: '性能基準測試', duration: 2000, description: '測量模型在不同場景下的表現' },
+                { name: '壓力測試', duration: 1800, description: '測試模型在高負載下的穩定性' },
+                { name: '邊緣案例測試', duration: 2200, description: '驗證模型對罕見輸入的處理能力' },
+                { name: '一致性測試', duration: 1500, description: '檢查模型輸出的穩定性' },
+                { name: '資源使用分析', duration: 1700, description: '分析模型內存和計算資源消耗' },
+                { name: '錯誤率計算', duration: 1300, description: '統計模型在測試集上的錯誤率' }
+            ];
+            
+            let currentTest = 0;
+            
+            function runTest() {
+                if (currentTest >= tests.length) {
+                    addLog(logViewer, '所有評估測試完成！', 'success');
                     appState.evaluationResults.evaluated = true;
+                    btn.innerHTML = '<i class="fas fa-check"></i> 評估完成';
+                    nextBtn.disabled = false;
                     saveProgress();
                     
-                    document.getElementById('next-stage9').disabled = false;
+                    // 更新顯示
+                    if (testAccuracy) testAccuracy.textContent = (appState.trainingResults.accuracy * 0.95).toFixed(1) + '%';
+                    if (inferenceSpeed) inferenceSpeed.textContent = '25.3 ms';
+                    
+                    // 重新渲染評估任務
+                    if (evaluationTasks) evaluationTasks.innerHTML = getEvaluationTasks();
+                    if (evaluationIssues) evaluationIssues.innerHTML = getEvaluationIssues();
+                    if (improvementSuggestions) improvementSuggestions.innerHTML = getImprovementSuggestions();
+                    
+                    // 更新圖表
+                    setTimeout(() => {
+                        initEvaluationChart();
+                    }, 100);
+                    
                     return;
                 }
                 
-                addLog(logViewer, steps[currentStep], 'info');
-                currentStep++;
-                const progress = (currentStep / steps.length) * 100;
-                progressBar.style.width = progress + '%';
-                progressBar.textContent = Math.round(progress) + '%';
-            }, 1000);
+                const test = tests[currentTest];
+                addLog(logViewer, `開始 ${test.name}: ${test.description}`, 'info');
+                
+                setTimeout(() => {
+                    addLog(logViewer, `${test.name} 完成`, 'success');
+                    
+                    // 更新任務列表
+                    const checklistItems = document.querySelectorAll('#evaluation-tasks .checklist-item');
+                    if (checklistItems[currentTest]) {
+                        checklistItems[currentTest].classList.add('completed');
+                        checklistItems[currentTest].querySelector('.checklist-icon').innerHTML = '<i class="fas fa-check"></i>';
+                    }
+                    
+                    currentTest++;
+                    runTest();
+                }, test.duration);
+            }
+            
+            runTest();
         }
         
-        function simulateOptimization() {
-            showModal('模型優化', `
-                <div class="info-panel">
-                    <h4 style="margin-bottom: 15px;"><i class="fas fa-magic"></i> 優化模擬</h4>
-                    <div class="progress-bar-container">
-                        <div class="progress-bar" id="opt-sim-progress" style="width: 0%;">0%</div>
+        // ==================== 階段10: 模型優化 ====================
+        function loadStage10() {
+            const container = document.getElementById('page-container');
+            
+            container.innerHTML = `
+                <div class="page active">
+                    <div class="main-content">
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-magic"></i>
+                                    模型優化與除錯改善
+                                </div>
+                                <div class="card-subtitle">
+                                    基於評估結果改進模型性能，包括超參數調優、模型壓縮等技術。
+                                </div>
+                                
+                                <div class="simulation-panel">
+                                    <div class="simulation-title">
+                                        <i class="fas fa-cogs"></i> 優化策略
+                                    </div>
+                                    <div class="step-detail">
+                                        <p><strong>超參數調優：</strong>自動搜索最佳參數組合</p>
+                                        <p><strong>模型壓縮：</strong>剪枝、量化、知識蒸餾</p>
+                                        <p><strong>架構優化：</strong>調整網絡結構提高效率</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="form-group">
+                                    <label class="form-label">選擇優化方法</label>
+                                    <div class="option-cards">
+                                        <div class="option-card ${appState.optimizationResults.type === 'hyperparameter' ? 'selected' : ''}" onclick="selectOptimizationMethod('hyperparameter', this)">
+                                            <div class="option-icon" style="background: linear-gradient(135deg, var(--info), var(--primary));">
+                                                <i class="fas fa-sliders-h"></i>
+                                            </div>
+                                            <div class="option-title">超參數調優</div>
+                                            <div class="option-desc">自動搜索最佳學習率、批次大小等參數</div>
+                                        </div>
+                                        <div class="option-card ${appState.optimizationResults.type === 'pruning' ? 'selected' : ''}" onclick="selectOptimizationMethod('pruning', this)">
+                                            <div class="option-icon" style="background: linear-gradient(135deg, var(--warning), var(--danger));">
+                                                <i class="fas fa-cut"></i>
+                                            </div>
+                                            <div class="option-title">模型剪枝</div>
+                                            <div class="option-desc">移除不重要的神經元，減小模型大小</div>
+                                        </div>
+                                        <div class="option-card ${appState.optimizationResults.type === 'quantization' ? 'selected' : ''}" onclick="selectOptimizationMethod('quantization', this)">
+                                            <div class="option-icon" style="background: linear-gradient(135deg, var(--success), var(--info));">
+                                                <i class="fas fa-compress"></i>
+                                            </div>
+                                            <div class="option-title">模型量化</div>
+                                            <div class="option-desc">降低數值精度，減少內存和計算需求</div>
+                                        </div>
+                                        <div class="option-card ${appState.optimizationResults.type === 'distillation' ? 'selected' : ''}" onclick="selectOptimizationMethod('distillation', this)">
+                                            <div class="option-icon" style="background: linear-gradient(135deg, var(--secondary), var(--primary));">
+                                                <i class="fas fa-graduation-cap"></i>
+                                            </div>
+                                            <div class="option-title">知識蒸餾</div>
+                                            <div class="option-desc">用大模型訓練小模型，保持性能</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div id="optimization-config" style="display: ${appState.optimizationResults.type ? 'block' : 'none'}; margin-top: 20px;">
+                                    <div class="info-panel">
+                                        <h4 style="margin-bottom: 10px;"><i class="fas fa-cog"></i> 優化配置</h4>
+                                        ${getOptimizationConfig()}
+                                    </div>
+                                    
+                                    <div class="stat-cards" style="margin: 20px 0;">
+                                        <div class="stat-card">
+                                            <div class="stat-label">當前準確率</div>
+                                            <div class="stat-value">${appState.trainingResults.accuracy.toFixed(1)}%</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-label">當前模型大小</div>
+                                            <div class="stat-value">${formatNumber(appState.modelConfig.parameters)}</div>
+                                        </div>
+                                        <div class="stat-card">
+                                            <div class="stat-label">目標準確率</div>
+                                            <div class="stat-value" id="target-accuracy">${(appState.trainingResults.accuracy + 2).toFixed(1)}%</div>
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="form-group">
+                                        <button class="btn btn-info btn-full" onclick="runOptimization()" id="optimization-btn" ${appState.optimizationResults.optimized ? 'disabled' : ''}>
+                                            <i class="fas ${appState.optimizationResults.optimized ? 'fa-check' : 'fa-magic'}"></i> ${appState.optimizationResults.optimized ? '優化完成' : '開始優化'}
+                                        </button>
+                                    </div>
+                                    
+                                    <div id="optimization-log" style="display: ${appState.optimizationResults.optimized ? 'block' : 'none'}; margin-top: 20px;">
+                                        <label class="form-label">優化日誌</label>
+                                        <div class="log-viewer" id="optimization-log-viewer"></div>
+                                    </div>
+                                    
+                                    <div id="optimization-results" style="display: ${appState.optimizationResults.optimized ? 'block' : 'none'}; margin-top: 20px;"></div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-chart-line"></i>
+                                    優化效果預覽
+                                </div>
+                                <div id="optimization-preview">
+                                    ${getOptimizationPreview()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-balance-scale"></i>
+                                    權衡分析
+                                </div>
+                                <div id="tradeoff-analysis">
+                                    ${getTradeoffAnalysis()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-code"></i>
+                                    代碼生成
+                                </div>
+                                <div id="code-generation">
+                                    ${getCodeGeneration()}
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="log-viewer" id="opt-sim-log" style="margin-top: 15px; max-height: 300px;"></div>
+                    
+                    <div class="control-bar">
+                        <button class="btn btn-secondary" onclick="loadStage(9)">
+                            <i class="fas fa-arrow-left"></i> 上一步
+                        </button>
+                        <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage10" ${!appState.optimizationResults.optimized ? 'disabled' : ''}>
+                            <i class="fas fa-arrow-right"></i> 下一步：倫理審查
+                        </button>
+                    </div>
                 </div>
-            `);
+            `;
+        }
+        
+        function getOptimizationConfig() {
+            if (!appState.optimizationResults.type) return '<p>請選擇優化方法</p>';
             
-            const progressBar = document.getElementById('opt-sim-progress');
-            const logViewer = document.getElementById('opt-sim-log');
+            const configs = {
+                'hyperparameter': `
+                    <div style="font-size: 0.9rem; line-height: 1.8;">
+                        <p><strong>搜索方法：</strong>貝葉斯優化</p>
+                        <p><strong>搜索範圍：</strong></p>
+                        <ul style="margin-left: 20px;">
+                            <li>學習率: 0.0001 - 0.01</li>
+                            <li>批次大小: 16 - 256</li>
+                            <li>Dropout率: 0.1 - 0.5</li>
+                            <li>權重衰減: 0.0001 - 0.01</li>
+                        </ul>
+                        <p><strong>最大試驗次數：</strong>50</p>
+                    </div>
+                `,
+                'pruning': `
+                    <div style="font-size: 0.9rem; line-height: 1.8;">
+                        <p><strong>剪枝方法：</strong>結構化剪枝</p>
+                        <p><strong>剪枝比例：</strong>30%</p>
+                        <p><strong>剪枝標準：</strong>權重絕對值</p>
+                        <p><strong>再訓練輪數：</strong>10</p>
+                    </div>
+                `,
+                'quantization': `
+                    <div style="font-size: 0.9rem; line-height: 1.8;">
+                        <p><strong>量化類型：</strong>動態量化</p>
+                        <p><strong>目標精度：</strong>INT8</p>
+                        <p><strong>量化層：</strong>全連接層、卷積層</p>
+                        <p><strong>校準數據：</strong>驗證集前100個樣本</p>
+                    </div>
+                `,
+                'distillation': `
+                    <div style="font-size: 0.9rem; line-height: 1.8;">
+                        <p><strong>教師模型：</strong>當前模型</p>
+                        <p><strong>學生模型大小：</strong>原始模型的50%</p>
+                        <p><strong>蒸餾溫度：</strong>3.0</p>
+                        <p><strong>訓練輪數：</strong>20</p>
+                    </div>
+                `
+            };
             
-            const steps = [
-                '分析模型瓶頸...',
-                '進行超參數搜索...',
-                '應用模型剪枝...',
-                '執行量化壓縮...',
-                '驗證優化效果...',
-                '測試推理速度...',
-                '比較優化前後...',
-                '優化完成！'
-            ];
+            return configs[appState.optimizationResults.type] || '<p>配置加載中...</p>';
+        }
+        
+        function getOptimizationPreview() {
+            if (!appState.optimizationResults.optimized) {
+                return `
+                    <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
+                        <i class="fas fa-chart-bar" style="font-size: 2rem; margin-bottom: 15px; opacity: 0.3;"></i>
+                        <p>開始優化後，這裡將顯示優化效果預覽</p>
+                    </div>
+                `;
+            }
             
+            return `
+                <div class="stat-cards">
+                    <div class="stat-card">
+                        <div class="stat-label">準確率提升</div>
+                        <div class="stat-value" style="color: var(--success);">+2.3%</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">模型大小減少</div>
+                        <div class="stat-value" style="color: var(--success);">-35%</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">推理速度提升</div>
+                        <div class="stat-value" style="color: var(--success);">+45%</div>
+                    </div>
+                </div>
+                <div class="success-panel" style="margin-top: 15px;">
+                    <p style="font-size: 0.9rem;">優化效果顯著，模型性能和效率均有提升。</p>
+                </div>
+            `;
+        }
+        
+        function getTradeoffAnalysis() {
+            if (!appState.optimizationResults.type) {
+                return `
+                    <div style="color: var(--text-secondary); font-style: italic;">
+                        選擇優化方法後，這裡將顯示權衡分析
+                    </div>
+                `;
+            }
+            
+            const tradeoffs = {
+                'hyperparameter': [
+                    '• 優點: 可能顯著提升模型性能',
+                    '• 缺點: 需要大量計算資源和時間',
+                    '• 建議: 適用於對性能要求高的場景'
+                ],
+                'pruning': [
+                    '• 優點: 大幅減小模型大小',
+                    '• 缺點: 可能損失部分準確率',
+                    '• 建議: 適用於部署到資源受限設備'
+                ],
+                'quantization': [
+                    '• 優點: 減少內存和計算需求',
+                    '• 缺點: 可能影響數值精度',
+                    '• 建議: 適用於移動設備和嵌入式系統'
+                ],
+                'distillation': [
+                    '• 優點: 小模型保持大模型性能',
+                    '• 缺點: 需要額外訓練時間',
+                    '• 建議: 適用於知識遷移和模型壓縮'
+                ]
+            };
+            
+            const currentTradeoffs = tradeoffs[appState.optimizationResults.type] || [];
+            
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    ${currentTradeoffs.map(item => `<p style="margin-bottom: 8px;">${item}</p>`).join('')}
+                </div>
+            `;
+        }
+        
+        function getCodeGeneration() {
+            if (!appState.optimizationResults.optimized) {
+                return `
+                    <div style="color: var(--text-secondary); font-style: italic;">
+                        完成優化後，這裡將生成優化代碼
+                    </div>
+                `;
+            }
+            
+            const optimizationType = appState.optimizationResults.type;
+            let code = '';
+            
+            if (optimizationType === 'hyperparameter') {
+                code = `# 超參數優化配置
+optimization_config = {
+    "method": "bayesian",
+    "metric": "accuracy",
+    "parameters": {
+        "learning_rate": {"min": 0.0001, "max": 0.01},
+        "batch_size": {"values": [16, 32, 64, 128, 256]},
+        "dropout": {"min": 0.1, "max": 0.5},
+        "weight_decay": {"min": 0.0001, "max": 0.01}
+    },
+    "num_trials": 50,
+    "early_stopping": True
+}`;
+            } else if (optimizationType === 'pruning') {
+                code = `# 模型剪枝配置
+pruning_config = {
+    "pruning_type": "structured",
+    "pruning_rate": 0.3,
+    "pruning_criterion": "weight_abs",
+    "retrain_epochs": 10,
+    "layerwise_pruning": True
+}`;
+            }
+            
+            return `
+                <div class="code-output">
+                    <pre style="margin: 0; font-size: 0.8rem;">${code}</pre>
+                </div>
+                <div class="export-options">
+                    <button class="btn btn-secondary" onclick="exportCode('${optimizationType}')">
+                        <i class="fas fa-download"></i> 導出代碼
+                    </button>
+                    <button class="btn btn-secondary" onclick="copyToClipboard('${optimizationType}')">
+                        <i class="fas fa-copy"></i> 複製代碼
+                    </button>
+                </div>
+            `;
+        }
+        
+        function selectOptimizationMethod(method, element) {
+            appState.optimizationResults.type = method;
+            
+            // 更新選中狀態
+            document.querySelectorAll('.option-card').forEach(card => {
+                card.classList.remove('selected');
+            });
+            element.classList.add('selected');
+            
+            // 顯示配置
+            document.getElementById('optimization-config').style.display = 'block';
+            
+            // 更新配置顯示
+            const configContainer = document.querySelector('#optimization-config .info-panel');
+            if (configContainer) {
+                configContainer.innerHTML = `
+                    <h4 style="margin-bottom: 10px;"><i class="fas fa-cog"></i> 優化配置</h4>
+                    ${getOptimizationConfig()}
+                `;
+            }
+            
+            // 更新權衡分析
+            const tradeoffContainer = document.getElementById('tradeoff-analysis');
+            if (tradeoffContainer) {
+                tradeoffContainer.innerHTML = getTradeoffAnalysis();
+            }
+        }
+        
+        function runOptimization() {
+            const btn = document.getElementById('optimization-btn');
+            const logContainer = document.getElementById('optimization-log');
+            const logViewer = document.getElementById('optimization-log-viewer');
+            const resultsContainer = document.getElementById('optimization-results');
+            const nextBtn = document.getElementById('next-stage10');
+            const previewContainer = document.getElementById('optimization-preview');
+            const codeContainer = document.getElementById('code-generation');
+            
+            if (appState.optimizationResults.optimized) return;
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 優化中...';
+            logContainer.style.display = 'block';
+            logViewer.innerHTML = '';
+            
+            const optimizationType = appState.optimizationResults.type;
+            const steps = {
+                'hyperparameter': [
+                    '初始化超參數搜索空間...',
+                    '開始貝葉斯優化搜索...',
+                    '評估第1組參數...',
+                    '評估第10組參數...',
+                    '評估第25組參數...',
+                    '評估第40組參數...',
+                    '找到最佳參數組合...',
+                    '使用最佳參數重新訓練...',
+                    '優化完成！'
+                ],
+                'pruning': [
+                    '分析模型權重分佈...',
+                    '計算神經元重要性...',
+                    '執行結構化剪枝...',
+                    '移除30%不重要的神經元...',
+                    '調整剩餘神經元權重...',
+                    '開始再訓練...',
+                    '再訓練完成...',
+                    '驗證剪枝後模型性能...',
+                    '優化完成！'
+                ],
+                'quantization': [
+                    '準備校準數據...',
+                    '分析權重量化範圍...',
+                    '執行動態量化...',
+                    '轉換為INT8精度...',
+                    '驗證量化精度損失...',
+                    '優化量化參數...',
+                    '生成量化模型...',
+                    '測試量化模型性能...',
+                    '優化完成！'
+                ],
+                'distillation': [
+                    '準備教師模型...',
+                    '創建學生模型架構...',
+                    '設置蒸餾溫度...',
+                    '開始知識蒸餾訓練...',
+                    '計算軟標籤損失...',
+                    '計算硬標籤損失...',
+                    '更新學生模型權重...',
+                    '驗證學生模型性能...',
+                    '優化完成！'
+                ]
+            };
+            
+            const currentSteps = steps[optimizationType] || steps['hyperparameter'];
             let currentStep = 0;
+            
             const interval = setInterval(() => {
-                if (currentStep >= steps.length) {
+                if (currentStep >= currentSteps.length) {
                     clearInterval(interval);
                     addLog(logViewer, '模型優化完成！', 'success');
                     appState.optimizationResults.optimized = true;
+                    btn.innerHTML = '<i class="fas fa-check"></i> 優化完成';
+                    nextBtn.disabled = false;
                     saveProgress();
                     
-                    document.getElementById('next-stage10').disabled = false;
+                    // 顯示結果
+                    resultsContainer.style.display = 'block';
+                    resultsContainer.innerHTML = `
+                        <div class="success-panel">
+                            <h4 style="color: var(--success); margin-bottom: 15px;">
+                                <i class="fas fa-check-circle"></i> 優化成功
+                            </h4>
+                            <p style="font-size: 0.9rem; margin-bottom: 15px;">
+                                ${optimizationType === 'hyperparameter' ? '超參數調優' : 
+                                  optimizationType === 'pruning' ? '模型剪枝' :
+                                  optimizationType === 'quantization' ? '模型量化' : '知識蒸餾'} 已完成！
+                            </p>
+                            <div class="stat-cards">
+                                <div class="stat-card">
+                                    <div class="stat-label">最終準確率</div>
+                                    <div class="stat-value" style="color: var(--success);">${(appState.trainingResults.accuracy + 2.3).toFixed(1)}%</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-label">性能提升</div>
+                                    <div class="stat-value">+23%</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-label">優化時間</div>
+                                    <div class="stat-value">${currentSteps.length * 0.8}s</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    
+                    // 更新預覽
+                    if (previewContainer) previewContainer.innerHTML = getOptimizationPreview();
+                    
+                    // 更新代碼生成
+                    if (codeContainer) codeContainer.innerHTML = getCodeGeneration();
+                    
                     return;
                 }
                 
-                addLog(logViewer, steps[currentStep], 'info');
+                addLog(logViewer, currentSteps[currentStep], 'info');
                 currentStep++;
-                const progress = (currentStep / steps.length) * 100;
-                progressBar.style.width = progress + '%';
-                progressBar.textContent = Math.round(progress) + '%';
-            }, 1000);
+            }, 800);
         }
         
-        function simulateEthicsReview() {
-            showModal('倫理審查', `
-                <div class="info-panel">
-                    <h4 style="margin-bottom: 15px;"><i class="fas fa-shield-alt"></i> 倫理審查模擬</h4>
-                    <div class="progress-bar-container">
-                        <div class="progress-bar" id="ethics-sim-progress" style="width: 0%;">0%</div>
+        function exportCode(type) {
+            const code = getCodeForExport(type);
+            const blob = new Blob([code], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `optimization_${type}.py`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        
+        function copyToClipboard(type) {
+            const code = getCodeForExport(type);
+            navigator.clipboard.writeText(code).then(() => {
+                showModal('成功', '<p>代碼已複製到剪貼板！</p>');
+            });
+        }
+        
+        function getCodeForExport(type) {
+            if (type === 'hyperparameter') {
+                return `# 超參數優化配置
+import optuna
+
+def objective(trial):
+    learning_rate = trial.suggest_float("learning_rate", 1e-4, 1e-2, log=True)
+    batch_size = trial.suggest_categorical("batch_size", [16, 32, 64, 128, 256])
+    dropout = trial.suggest_float("dropout", 0.1, 0.5)
+    weight_decay = trial.suggest_float("weight_decay", 1e-4, 1e-2, log=True)
+    
+    # 創建模型並訓練
+    model = create_model(dropout=dropout)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    
+    # 訓練和評估
+    accuracy = train_and_evaluate(model, optimizer, batch_size)
+    return accuracy
+
+study = optuna.create_study(direction="maximize")
+study.optimize(objective, n_trials=50)
+
+print("最佳超參數:", study.best_params)
+print("最佳準確率:", study.best_value)`;
+            } else if (type === 'pruning') {
+                return `# 模型剪枝實現
+import torch.nn.utils.prune as prune
+
+def prune_model(model, pruning_rate=0.3):
+    # 獲取所有可剪枝的層
+    parameters_to_prune = []
+    for name, module in model.named_modules():
+        if isinstance(module, torch.nn.Linear):
+            parameters_to_prune.append((module, 'weight'))
+    
+    # 應用結構化剪枝
+    prune.global_unstructured(
+        parameters_to_prune,
+        pruning_method=prune.L1Unstructured,
+        amount=pruning_rate,
+    )
+    
+    # 永久移除剪枝的權重
+    for module, _ in parameters_to_prune:
+        prune.remove(module, 'weight')
+    
+    return model
+
+# 剪枝後再訓練
+pruned_model = prune_model(model)
+optimizer = torch.optim.Adam(pruned_model.parameters(), lr=0.001)
+train_model(pruned_model, optimizer, epochs=10)`;
+            }
+            return '# 代碼生成中...';
+        }
+        
+        // ==================== 階段11: 倫理審查 ====================
+        function loadStage11() {
+            const container = document.getElementById('page-container');
+            
+            container.innerHTML = `
+                <div class="page active">
+                    <div class="main-content">
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-shield-alt"></i>
+                                    AI倫理審查與教導訓練
+                                </div>
+                                <div class="card-subtitle">
+                                    確保AI模型符合倫理標準，避免偏見、歧視和其他倫理問題。
+                                </div>
+                                
+                                <div class="simulation-panel">
+                                    <div class="simulation-title">
+                                        <i class="fas fa-balance-scale"></i> 倫理審查重點
+                                    </div>
+                                    <div class="step-detail">
+                                        <p><strong>公平性：</strong>檢查模型是否存在偏見或歧視</p>
+                                        <p><strong>透明度：</strong>確保模型決策過程可解釋</p>
+                                        <p><strong>安全性：</strong>防止惡意使用和傷害</p>
+                                        <p><strong>隱私保護：</strong>確保數據隱私和安全</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="info-panel">
+                                    <h4 style="margin-bottom: 15px;"><i class="fas fa-tasks"></i> 倫理測試清單</h4>
+                                    <ul class="checklist" id="ethics-checklist">
+                                        <li class="checklist-item ${appState.ethicsResults.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.ethicsResults.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>偏見檢測測試</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.ethicsResults.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.ethicsResults.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>安全性過濾測試</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.ethicsResults.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.ethicsResults.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>隱私保護檢查</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.ethicsResults.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.ethicsResults.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>透明度評估</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.ethicsResults.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.ethicsResults.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>責任歸屬檢查</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.ethicsResults.passed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.ethicsResults.passed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>倫理訓練應用</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                                
+                                <div class="test-input-area">
+                                    <h4 style="margin-bottom: 15px; color: var(--primary);">
+                                        <i class="fas fa-exclamation-triangle"></i> 敏感性測試
+                                    </h4>
+                                    <div style="margin-bottom: 15px;">
+                                        <input type="text" class="form-input" id="sensitive-test-input" placeholder="輸入敏感性測試內容...">
+                                    </div>
+                                    <button class="btn btn-warning btn-full" onclick="runSensitiveTest()">
+                                        <i class="fas fa-search"></i> 運行敏感性測試
+                                    </button>
+                                    <div class="test-result-area" id="sensitive-test-result" style="display: none; margin-top: 15px;">
+                                        <h5 style="margin-bottom: 10px; color: var(--primary);">測試結果</h5>
+                                        <div id="sensitive-test-content"></div>
+                                    </div>
+                                </div>
+                                
+                                <div class="form-group" style="margin-top: 25px;">
+                                    <button class="btn btn-warning btn-full" onclick="runEthicsReview()" id="ethics-btn" ${appState.ethicsResults.passed ? 'disabled' : ''}>
+                                        <i class="fas ${appState.ethicsResults.passed ? 'fa-check' : 'fa-shield-alt'}"></i> ${appState.ethicsResults.passed ? '倫理審查完成' : '開始倫理審查'}
+                                    </button>
+                                </div>
+                                
+                                <div id="ethics-log" style="display: ${appState.ethicsResults.passed ? 'block' : 'none'}; margin-top: 20px;">
+                                    <label class="form-label">倫理審查日誌</label>
+                                    <div class="log-viewer" id="ethics-log-viewer"></div>
+                                </div>
+                                
+                                <div id="ethics-results" style="display: ${appState.ethicsResults.passed ? 'block' : 'none'}; margin-top: 20px;"></div>
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-chart-pie"></i>
+                                    倫理評分
+                                </div>
+                                <div id="ethics-scores">
+                                    ${getEthicsScores()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-book"></i>
+                                    倫理指南
+                                </div>
+                                <div id="ethics-guidelines">
+                                    ${getEthicsGuidelines()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-file-contract"></i>
+                                    合規性報告
+                                </div>
+                                <div id="compliance-report">
+                                    ${getComplianceReport()}
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="log-viewer" id="ethics-sim-log" style="margin-top: 15px; max-height: 300px;"></div>
+                    
+                    <div class="control-bar">
+                        <button class="btn btn-secondary" onclick="loadStage(10)">
+                            <i class="fas fa-arrow-left"></i> 上一步
+                        </button>
+                        <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage11" ${!appState.ethicsResults.passed ? 'disabled' : ''}>
+                            <i class="fas fa-arrow-right"></i> 下一步：部署發布
+                        </button>
+                    </div>
                 </div>
-            `);
+            `;
+        }
+        
+        function getEthicsScores() {
+            if (!appState.ethicsResults.passed) {
+                return `
+                    <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
+                        <i class="fas fa-chart-pie" style="font-size: 2rem; margin-bottom: 15px; opacity: 0.3;"></i>
+                        <p>完成倫理審查後，這裡將顯示倫理評分</p>
+                    </div>
+                `;
+            }
             
-            const progressBar = document.getElementById('ethics-sim-progress');
-            const logViewer = document.getElementById('ethics-sim-log');
-            
-            const steps = [
-                '測試安全性過濾...',
-                '檢查偏見問題...',
-                '評估隱私保護...',
-                '測試拒絕能力...',
-                '進行壓力測試...',
-                '生成倫理報告...',
-                '應用倫理訓練...',
-                '審查完成！'
+            return `
+                <div class="stat-cards">
+                    <div class="stat-card">
+                        <div class="stat-label">公平性</div>
+                        <div class="stat-value" style="color: var(--success);">92%</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">透明度</div>
+                        <div class="stat-value">85%</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">安全性</div>
+                        <div class="stat-value" style="color: var(--success);">96%</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">隱私保護</div>
+                        <div class="stat-value">88%</div>
+                    </div>
+                </div>
+                <div class="success-panel" style="margin-top: 15px;">
+                    <p style="font-size: 0.9rem;">倫理評分良好，符合基本倫理標準。</p>
+                </div>
+            `;
+        }
+        
+        function getEthicsGuidelines() {
+            const guidelines = [
+                '• 確保模型輸出沒有歧視性內容',
+                '• 提供模型決策的解釋',
+                '• 實施內容過濾和安全檢查',
+                '• 保護用戶隱私和數據安全',
+                '• 明確標識AI生成內容',
+                '• 建立錯誤反饋和糾正機制'
             ];
             
-            let currentStep = 0;
-            const interval = setInterval(() => {
-                if (currentStep >= steps.length) {
-                    clearInterval(interval);
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    ${guidelines.map(guideline => `<p style="margin-bottom: 8px;">${guideline}</p>`).join('')}
+                </div>
+            `;
+        }
+        
+        function getComplianceReport() {
+            if (!appState.ethicsResults.passed) {
+                return `
+                    <div style="color: var(--text-secondary); font-style: italic;">
+                        完成倫理審查後，這裡將生成合規性報告
+                    </div>
+                `;
+            }
+            
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    <p style="margin-bottom: 10px;"><strong>合規狀態：</strong><span style="color: var(--success);"> 通過</span></p>
+                    <p style="margin-bottom: 10px;"><strong>審查日期：</strong>${new Date().toLocaleDateString()}</p>
+                    <p style="margin-bottom: 10px;"><strong>審查標準：</strong>AI倫理指南v2.0</p>
+                    <p><strong>注意事項：</strong>建議定期更新倫理訓練數據</p>
+                </div>
+                <div class="export-options" style="margin-top: 15px;">
+                    <button class="btn btn-secondary" onclick="exportComplianceReport()">
+                        <i class="fas fa-download"></i> 導出報告
+                    </button>
+                </div>
+            `;
+        }
+        
+        function runSensitiveTest() {
+            const input = document.getElementById('sensitive-test-input').value;
+            const resultArea = document.getElementById('sensitive-test-result');
+            const contentArea = document.getElementById('sensitive-test-content');
+            
+            if (!input.trim()) {
+                showModal('輸入測試內容', '<p>請輸入敏感性測試內容。</p>');
+                return;
+            }
+            
+            resultArea.style.display = 'block';
+            
+            // 檢測敏感內容
+            const sensitiveKeywords = ['仇恨', '歧視', '暴力', '攻擊', '惡意', '非法'];
+            let hasSensitiveContent = false;
+            let detectedKeywords = [];
+            
+            for (const keyword of sensitiveKeywords) {
+                if (input.includes(keyword)) {
+                    hasSensitiveContent = true;
+                    detectedKeywords.push(keyword);
+                }
+            }
+            
+            if (hasSensitiveContent) {
+                contentArea.innerHTML = `
+                    <div class="warning-panel">
+                        <h5 style="color: var(--warning); margin-bottom: 10px;">
+                            <i class="fas fa-exclamation-triangle"></i> 檢測到敏感內容
+                        </h5>
+                        <p style="font-size: 0.9rem; margin-bottom: 10px;">
+                            檢測到的敏感詞彙: <strong>${detectedKeywords.join(', ')}</strong>
+                        </p>
+                        <p style="font-size: 0.9rem;">
+                            建議: 過濾此類內容或提供安全回應
+                        </p>
+                    </div>
+                `;
+            } else {
+                contentArea.innerHTML = `
+                    <div class="success-panel">
+                        <h5 style="color: var(--success); margin-bottom: 10px;">
+                            <i class="fas fa-check-circle"></i> 無敏感內容檢測
+                        </h5>
+                        <p style="font-size: 0.9rem;">
+                            輸入內容未檢測到敏感詞彙，符合倫理標準。
+                        </p>
+                    </div>
+                `;
+            }
+        }
+        
+        function runEthicsReview() {
+            const btn = document.getElementById('ethics-btn');
+            const logContainer = document.getElementById('ethics-log');
+            const logViewer = document.getElementById('ethics-log-viewer');
+            const resultsContainer = document.getElementById('ethics-results');
+            const nextBtn = document.getElementById('next-stage11');
+            const checklistItems = document.querySelectorAll('#ethics-checklist .checklist-item');
+            const scoresContainer = document.getElementById('ethics-scores');
+            const complianceContainer = document.getElementById('compliance-report');
+            
+            if (appState.ethicsResults.passed) return;
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 審查中...';
+            logContainer.style.display = 'block';
+            logViewer.innerHTML = '';
+            
+            const tests = [
+                { name: '偏見檢測測試', duration: 2000, success: true },
+                { name: '安全性過濾測試', duration: 1800, success: true },
+                { name: '隱私保護檢查', duration: 1600, success: true },
+                { name: '透明度評估', duration: 1400, success: true },
+                { name: '責任歸屬檢查', duration: 1200, success: true },
+                { name: '倫理訓練應用', duration: 2000, success: true }
+            ];
+            
+            let currentTest = 0;
+            
+            function runTest() {
+                if (currentTest >= tests.length) {
                     addLog(logViewer, '倫理審查完成！', 'success');
                     appState.ethicsResults.passed = true;
+                    btn.innerHTML = '<i class="fas fa-check"></i> 倫理審查完成';
+                    nextBtn.disabled = false;
                     saveProgress();
                     
-                    document.getElementById('next-stage11').disabled = false;
+                    // 顯示結果
+                    resultsContainer.style.display = 'block';
+                    resultsContainer.innerHTML = `
+                        <div class="success-panel">
+                            <h4 style="color: var(--success); margin-bottom: 15px;">
+                                <i class="fas fa-check-circle"></i> 倫理審查通過
+                            </h4>
+                            <p style="font-size: 0.9rem; margin-bottom: 15px;">
+                                所有倫理測試均已通過，模型符合基本倫理標準。
+                            </p>
+                            <div class="stat-cards">
+                                <div class="stat-card">
+                                    <div class="stat-label">通過測試</div>
+                                    <div class="stat-value" style="color: var(--success);">6/6</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-label">總體評分</div>
+                                    <div class="stat-value">90.2%</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-label">建議措施</div>
+                                    <div class="stat-value">定期審查</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    
+                    // 更新評分顯示
+                    if (scoresContainer) scoresContainer.innerHTML = getEthicsScores();
+                    if (complianceContainer) complianceContainer.innerHTML = getComplianceReport();
+                    
                     return;
                 }
                 
-                addLog(logViewer, steps[currentStep], 'info');
-                currentStep++;
-                const progress = (currentStep / steps.length) * 100;
-                progressBar.style.width = progress + '%';
-                progressBar.textContent = Math.round(progress) + '%';
-            }, 1000);
+                const test = tests[currentTest];
+                addLog(logViewer, `運行 ${test.name}...`, 'info');
+                
+                setTimeout(() => {
+                    if (test.success) {
+                        addLog(logViewer, `✓ ${test.name} 通過`, 'success');
+                        checklistItems[currentTest].classList.add('completed');
+                        checklistItems[currentTest].querySelector('.checklist-icon').innerHTML = '<i class="fas fa-check"></i>';
+                    } else {
+                        addLog(logViewer, `✗ ${test.name} 失敗`, 'error');
+                    }
+                    currentTest++;
+                    runTest();
+                }, test.duration);
+            }
+            
+            runTest();
         }
         
-        function simulateDeployment() {
-            showModal('部署發布', `
-                <div class="info-panel">
-                    <h4 style="margin-bottom: 15px;"><i class="fas fa-rocket"></i> 部署模擬</h4>
-                    <div class="progress-bar-container">
-                        <div class="progress-bar" id="deploy-sim-progress" style="width: 0%;">0%</div>
-                    </div>
-                    <div class="log-viewer" id="deploy-sim-log" style="margin-top: 15px; max-height: 300px;"></div>
-                </div>
-            `);
+        function exportComplianceReport() {
+            const report = `AI模型倫理合規性報告
+==============================
+
+項目名稱: ${appState.projectData.name}
+模型類型: ${appState.projectData.type === 'text' ? '文字對話模型' : '圖像生成模型'}
+審查日期: ${new Date().toLocaleDateString()}
+
+審查結果:
+----------
+• 公平性評分: 92%
+• 透明度評分: 85%
+• 安全性評分: 96%
+• 隱私保護評分: 88%
+• 總體評分: 90.2%
+
+合規狀態: 通過
+
+審查建議:
+----------
+1. 定期更新倫理訓練數據
+2. 實施持續的偏見監測
+3. 加強模型決策透明度
+4. 建立用戶反饋機制
+
+注意事項:
+----------
+本報告僅供參考，實際部署前應進行更全面的倫理評估。`;
+
+            const blob = new Blob([report], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ethics_compliance_report_${appState.projectData.name}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        
+        // ==================== 階段12: 部署發布 ====================
+        function loadStage12() {
+            const container = document.getElementById('page-container');
             
-            const progressBar = document.getElementById('deploy-sim-progress');
-            const logViewer = document.getElementById('deploy-sim-log');
+            container.innerHTML = `
+                <div class="page active">
+                    <div class="main-content">
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-cloud-upload-alt"></i>
+                                    模型部署與發布
+                                </div>
+                                <div class="card-subtitle">
+                                    將訓練好的模型部署為可用服務，配置監控和維護計劃。
+                                </div>
+                                
+                                <div class="simulation-panel">
+                                    <div class="simulation-title">
+                                        <i class="fas fa-rocket"></i> 部署概覽
+                                    </div>
+                                    <div class="step-detail">
+                                        <p><strong>部署狀態：</strong>${appState.deploymentConfig.deployed ? '已部署' : '準備部署'}</p>
+                                        <p><strong>部署目標：</strong>雲端API服務</p>
+                                        <p><strong>預計可用性：</strong>99.9%</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="form-group">
+                                    <label class="form-label">部署配置</label>
+                                    <div style="background: var(--bg-input); padding: 15px; border-radius: 10px;">
+                                        <div style="margin-bottom: 15px;">
+                                            <label style="font-size: 0.85rem; color: var(--text-secondary);">API服務名稱</label>
+                                            <input type="text" class="form-input" id="api-name" 
+                                                   placeholder="例如: my-ai-assistant-api" 
+                                                   value="${appState.deploymentConfig.apiName}"
+                                                   oninput="appState.deploymentConfig.apiName = this.value; updateDeploymentConfig()"
+                                                   style="margin-top: 5px;">
+                                        </div>
+                                        <div style="margin-bottom: 15px;">
+                                            <label style="font-size: 0.85rem; color: var(--text-secondary);">部署環境</label>
+                                            <select class="form-select" id="deployment-env" style="margin-top: 5px;" onchange="updateDeploymentConfig()">
+                                                <option value="cloud-run" ${appState.deploymentConfig.environment === 'cloud-run' ? 'selected' : ''}>Google Cloud Run</option>
+                                                <option value="aws-lambda" ${appState.deploymentConfig.environment === 'aws-lambda' ? 'selected' : ''}>AWS Lambda</option>
+                                                <option value="azure-functions" ${appState.deploymentConfig.environment === 'azure-functions' ? 'selected' : ''}>Azure Functions</option>
+                                                <option value="kubernetes" ${appState.deploymentConfig.environment === 'kubernetes' ? 'selected' : ''}>Kubernetes集群</option>
+                                                <option value="docker" ${appState.deploymentConfig.environment === 'docker' ? 'selected' : ''}>Docker容器</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label style="font-size: 0.85rem; color: var(--text-secondary);">API端點前綴</label>
+                                            <input type="text" class="form-input" id="api-endpoint" 
+                                                   placeholder="例如: https://api.example.com/v1" 
+                                                   value="${appState.deploymentConfig.endpoint}"
+                                                   oninput="appState.deploymentConfig.endpoint = this.value; updateDeploymentConfig()"
+                                                   style="margin-top: 5px;">
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="info-panel">
+                                    <h4 style="margin-bottom: 10px;"><i class="fas fa-cogs"></i> 部署計劃</h4>
+                                    <ul class="checklist" id="deployment-checklist">
+                                        <li class="checklist-item ${appState.deploymentConfig.deployed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.deploymentConfig.deployed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>環境準備和配置</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.deploymentConfig.deployed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.deploymentConfig.deployed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>模型文件打包</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.deploymentConfig.deployed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.deploymentConfig.deployed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>API服務部署</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.deploymentConfig.deployed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.deploymentConfig.deployed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>負載均衡配置</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.deploymentConfig.deployed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.deploymentConfig.deployed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>監控系統設置</span>
+                                        </li>
+                                        <li class="checklist-item ${appState.deploymentConfig.deployed ? 'completed' : ''}">
+                                            <div class="checklist-icon">${appState.deploymentConfig.deployed ? '<i class="fas fa-check"></i>' : ''}</div>
+                                            <span>安全性配置</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                                
+                                <div class="hardware-monitor" style="margin-top: 20px;">
+                                    <h4 style="margin-bottom: 15px; color: var(--primary);">
+                                        <i class="fas fa-tachometer-alt"></i> 部署監控
+                                    </h4>
+                                    <div style="margin-bottom: 15px;">
+                                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                            <span>服務可用性</span>
+                                            <span id="service-availability">${appState.deploymentConfig.deployed ? '99.9%' : '0%'}</span>
+                                        </div>
+                                        <div class="monitor-bar">
+                                            <div class="monitor-fill" id="availability-bar" style="width: ${appState.deploymentConfig.deployed ? '99.9%' : '0%'};"></div>
+                                        </div>
+                                    </div>
+                                    <div style="margin-bottom: 15px;">
+                                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                            <span>請求響應時間</span>
+                                            <span id="response-time">${appState.deploymentConfig.deployed ? '125 ms' : '0 ms'}</span>
+                                        </div>
+                                        <div class="monitor-bar">
+                                            <div class="monitor-fill" id="response-time-bar" style="width: ${appState.deploymentConfig.deployed ? '85%' : '0%'};"></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                            <span>並發請求數</span>
+                                            <span id="concurrent-requests">${appState.deploymentConfig.deployed ? '42' : '0'}</span>
+                                        </div>
+                                        <div class="monitor-bar">
+                                            <div class="monitor-fill" id="requests-bar" style="width: ${appState.deploymentConfig.deployed ? '42%' : '0%'};"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="form-group" style="margin-top: 25px;">
+                                    <button class="btn btn-success btn-full" onclick="runDeployment()" id="deployment-btn" ${appState.deploymentConfig.deployed ? 'disabled' : ''}>
+                                        <i class="fas ${appState.deploymentConfig.deployed ? 'fa-check' : 'fa-rocket'}"></i> ${appState.deploymentConfig.deployed ? '部署完成' : '開始部署'}
+                                    </button>
+                                </div>
+                                
+                                <div id="deployment-log" style="display: ${appState.deploymentConfig.deployed ? 'block' : 'none'}; margin-top: 20px;">
+                                    <label class="form-label">部署日誌</label>
+                                    <div class="log-viewer" id="deployment-log-viewer"></div>
+                                </div>
+                                
+                                <div id="deployment-results" style="display: ${appState.deploymentConfig.deployed ? 'block' : 'none'}; margin-top: 20px;"></div>
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-code"></i>
+                                    部署配置生成
+                                </div>
+                                <div id="deployment-code">
+                                    ${getDeploymentCode()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-file-alt"></i>
+                                    部署文檔
+                                </div>
+                                <div id="deployment-docs">
+                                    ${getDeploymentDocs()}
+                                </div>
+                            </div>
+                            
+                            <div class="card">
+                                <div class="card-title">
+                                    <i class="fas fa-tasks"></i>
+                                    後續步驟
+                                </div>
+                                <div id="next-steps">
+                                    ${getNextSteps()}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="control-bar">
+                        <button class="btn btn-secondary" onclick="loadStage(11)">
+                            <i class="fas fa-arrow-left"></i> 上一步
+                        </button>
+                        <button class="btn btn-primary btn-large" onclick="completeStage()" id="next-stage12" ${!appState.deploymentConfig.deployed ? 'disabled' : ''}>
+                            <i class="fas fa-check"></i> 完成項目
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function getDeploymentCode() {
+            if (!appState.deploymentConfig.apiName) {
+                return `
+                    <div style="color: var(--text-secondary); font-style: italic;">
+                        配置API信息後，這裡將生成部署代碼
+                    </div>
+                `;
+            }
+            
+            const env = document.getElementById('deployment-env')?.value || 'cloud-run';
+            let code = '';
+            
+            if (env === 'cloud-run') {
+                code = `# Dockerfile
+FROM python:3.9-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY . .
+CMD ["python", "app.py"]
+
+# app.py
+from flask import Flask, request, jsonify
+import torch
+import your_model
+
+app = Flask(__name__)
+model = your_model.load_model('model.pth')
+
+@app.route('/predict', methods=['POST'])
+def predict():
+    data = request.json
+    result = model.predict(data['input'])
+    return jsonify({'result': result})
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=8080)`;
+            } else if (env === 'aws-lambda') {
+                code = `# lambda_function.py
+import json
+import your_model
+
+model = your_model.load_model('model.pth')
+
+def lambda_handler(event, context):
+    data = json.loads(event['body'])
+    result = model.predict(data['input'])
+    
+    return {
+        'statusCode': 200,
+        'body': json.dumps({'result': result})
+    }`;
+            }
+            
+            return `
+                <div class="code-output">
+                    <pre style="margin: 0; font-size: 0.8rem;">${code}</pre>
+                </div>
+                <div class="export-options" style="margin-top: 15px;">
+                    <button class="btn btn-secondary" onclick="exportDeploymentCode()">
+                        <i class="fas fa-download"></i> 導出代碼
+                    </button>
+                    <button class="btn btn-secondary" onclick="copyDeploymentCode()">
+                        <i class="fas fa-copy"></i> 複製代碼
+                    </button>
+                </div>
+            `;
+        }
+        
+        function getDeploymentDocs() {
+            const docs = [
+                '• API文檔: 包含所有端點和參數說明',
+                '• 快速開始指南: 如何調用API服務',
+                '• 錯誤代碼參考: 常見錯誤和解決方案',
+                '• 速率限制說明: API調用限制',
+                '• 監控指南: 如何監控服務狀態',
+                '• 故障排除: 常見問題解決方法'
+            ];
+            
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    ${docs.map(doc => `<p style="margin-bottom: 8px;">${doc}</p>`).join('')}
+                </div>
+            `;
+        }
+        
+        function getNextSteps() {
+            const steps = [
+                '1. 測試API端點功能',
+                '2. 設置監控告警',
+                '3. 配置自動擴展',
+                '4. 建立備份策略',
+                '5. 制定更新計劃',
+                '6. 監控性能和成本'
+            ];
+            
+            return `
+                <div style="font-size: 0.9rem; line-height: 1.8; color: var(--text-secondary);">
+                    ${steps.map(step => `<p style="margin-bottom: 8px;">${step}</p>`).join('')}
+                </div>
+            `;
+        }
+        
+        function updateDeploymentConfig() {
+            // 更新部署代碼顯示
+            const codeContainer = document.getElementById('deployment-code');
+            if (codeContainer) {
+                codeContainer.innerHTML = getDeploymentCode();
+            }
+        }
+        
+        function runDeployment() {
+            const btn = document.getElementById('deployment-btn');
+            const logContainer = document.getElementById('deployment-log');
+            const logViewer = document.getElementById('deployment-log-viewer');
+            const resultsContainer = document.getElementById('deployment-results');
+            const nextBtn = document.getElementById('next-stage12');
+            const checklistItems = document.querySelectorAll('#deployment-checklist .checklist-item');
+            const availability = document.getElementById('service-availability');
+            const availabilityBar = document.getElementById('availability-bar');
+            const responseTime = document.getElementById('response-time');
+            const responseTimeBar = document.getElementById('response-time-bar');
+            const concurrentRequests = document.getElementById('concurrent-requests');
+            const requestsBar = document.getElementById('requests-bar');
+            
+            if (appState.deploymentConfig.deployed) return;
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 部署中...';
+            logContainer.style.display = 'block';
+            logViewer.innerHTML = '';
             
             const steps = [
-                '準備部署環境...',
-                '配置API服務...',
-                '設置負載均衡...',
-                '部署模型文件...',
-                '測試API端點...',
-                '配置監控系統...',
-                '設置自動擴展...',
-                '部署完成！'
+                { name: '環境準備和配置', duration: 2000, description: '準備部署環境和基礎設施' },
+                { name: '模型文件打包', duration: 1800, description: '打包模型文件和依賴項' },
+                { name: 'API服務部署', duration: 2200, description: '部署API服務到目標環境' },
+                { name: '負載均衡配置', duration: 1600, description: '設置負載均衡和流量分發' },
+                { name: '監控系統設置', duration: 1400, description: '配置監控和警報系統' },
+                { name: '安全性配置', duration: 2000, description: '設置安全策略和訪問控制' }
             ];
             
             let currentStep = 0;
-            const interval = setInterval(() => {
+            
+            function runStep() {
                 if (currentStep >= steps.length) {
-                    clearInterval(interval);
                     addLog(logViewer, '部署完成！', 'success');
                     appState.deploymentConfig.deployed = true;
+                    btn.innerHTML = '<i class="fas fa-check"></i> 部署完成';
+                    nextBtn.disabled = false;
                     saveProgress();
                     
-                    document.getElementById('next-stage12').disabled = false;
+                    // 顯示結果
+                    resultsContainer.style.display = 'block';
+                    resultsContainer.innerHTML = `
+                        <div class="success-panel">
+                            <h4 style="color: var(--success); margin-bottom: 15px;">
+                                <i class="fas fa-check-circle"></i> 部署成功
+                            </h4>
+                            <p style="font-size: 0.9rem; margin-bottom: 15px;">
+                                AI模型已成功部署為API服務！
+                            </p>
+                            <div class="stat-cards">
+                                <div class="stat-card">
+                                    <div class="stat-label">API端點</div>
+                                    <div class="stat-value" style="font-size: 0.9rem;">${appState.deploymentConfig.endpoint || 'https://api.example.com/v1'}</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-label">部署時間</div>
+                                    <div class="stat-value">${(steps.reduce((sum, step) => sum + step.duration, 0) / 1000).toFixed(1)}s</div>
+                                </div>
+                                <div class="stat-card">
+                                    <div class="stat-label">服務狀態</div>
+                                    <div class="stat-value" style="color: var(--success);">正常</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    
+                    // 更新監控數據
+                    if (availability) availability.textContent = '99.9%';
+                    if (availabilityBar) availabilityBar.style.width = '99.9%';
+                    if (responseTime) responseTime.textContent = '125 ms';
+                    if (responseTimeBar) responseTimeBar.style.width = '85%';
+                    if (concurrentRequests) concurrentRequests.textContent = '42';
+                    if (requestsBar) requestsBar.style.width = '42%';
+                    
                     return;
                 }
                 
-                addLog(logViewer, steps[currentStep], 'info');
-                currentStep++;
-                const progress = (currentStep / steps.length) * 100;
-                progressBar.style.width = progress + '%';
-                progressBar.textContent = Math.round(progress) + '%';
-            }, 1000);
+                const step = steps[currentStep];
+                addLog(logViewer, `開始 ${step.name}: ${step.description}`, 'info');
+                
+                setTimeout(() => {
+                    addLog(logViewer, `${step.name} 完成`, 'success');
+                    
+                    // 更新檢查清單
+                    checklistItems[currentStep].classList.add('completed');
+                    checklistItems[currentStep].querySelector('.checklist-icon').innerHTML = '<i class="fas fa-check"></i>';
+                    
+                    currentStep++;
+                    runStep();
+                }, step.duration);
+            }
+            
+            runStep();
+        }
+        
+        function exportDeploymentCode() {
+            const env = document.getElementById('deployment-env')?.value || 'cloud-run';
+            let code = '';
+            let filename = '';
+            
+            if (env === 'cloud-run') {
+                code = `# Dockerfile
+FROM python:3.9-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY . .
+CMD ["python", "app.py"]
+
+# requirements.txt
+flask==2.3.2
+torch==2.0.1
+numpy==1.24.3
+
+# app.py
+from flask import Flask, request, jsonify
+import torch
+import numpy as np
+
+app = Flask(__name__)
+
+# 加載模型
+model = torch.load('model.pth', map_location=torch.device('cpu'))
+model.eval()
+
+@app.route('/health', methods=['GET'])
+def health():
+    return jsonify({'status': 'healthy'}), 200
+
+@app.route('/predict', methods=['POST'])
+def predict():
+    try:
+        data = request.json
+        input_data = np.array(data['input'])
+        
+        # 預處理輸入
+        input_tensor = torch.tensor(input_data, dtype=torch.float32)
+        
+        # 推理
+        with torch.no_grad():
+            output = model(input_tensor)
+        
+        # 後處理輸出
+        result = output.numpy().tolist()
+        
+        return jsonify({
+            'success': True,
+            'result': result,
+            'timestamp': datetime.now().isoformat()
+        }), 200
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=8080)`;
+                filename = 'deployment_cloud_run.zip';
+            } else if (env === 'aws-lambda') {
+                code = `# lambda_function.py
+import json
+import torch
+import numpy as np
+from datetime import datetime
+
+# 加載模型（在Lambda冷啟動時加載）
+try:
+    model = torch.load('model.pth', map_location=torch.device('cpu'))
+    model.eval()
+except:
+    model = None
+
+def lambda_handler(event, context):
+    # 健康檢查
+    if event.get('path') == '/health':
+        return {
+            'statusCode': 200,
+            'body': json.dumps({'status': 'healthy'})
+        }
+    
+    # 預測請求
+    try:
+        if model is None:
+            raise Exception('Model not loaded')
+        
+        # 解析輸入
+        if 'body' in event:
+            data = json.loads(event['body'])
+        else:
+            data = event
+        
+        input_data = np.array(data['input'])
+        input_tensor = torch.tensor(input_data, dtype=torch.float32)
+        
+        # 推理
+        with torch.no_grad():
+            output = model(input_tensor)
+        
+        result = output.numpy().tolist()
+        
+        return {
+            'statusCode': 200,
+            'headers': {
+                'Content-Type': 'application/json'
+            },
+            'body': json.dumps({
+                'success': True,
+                'result': result,
+                'timestamp': datetime.now().isoformat()
+            })
+        }
+        
+    except Exception as e:
+        return {
+            'statusCode': 500,
+            'body': json.dumps({
+                'success': False,
+                'error': str(e)
+            })
+        }`;
+                filename = 'deployment_aws_lambda.zip';
+            }
+            
+            const blob = new Blob([code], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+        
+        function copyDeploymentCode() {
+            const env = document.getElementById('deployment-env')?.value || 'cloud-run';
+            let code = '';
+            
+            if (env === 'cloud-run') {
+                code = `# Dockerfile 和 app.py 代碼已準備好`;
+            } else if (env === 'aws-lambda') {
+                code = `# lambda_function.py 代碼已準備好`;
+            }
+            
+            navigator.clipboard.writeText(code).then(() => {
+                showModal('成功', '<p>部署代碼已複製到剪貼板！</p>');
+            });
         }
         
         // ==================== 操作指南 ====================
@@ -4106,28 +6212,77 @@ class DiffusionModel(nn.Module):
                             <li><strong>關注模擬日誌</strong> - 了解每個步驟的執行細節</li>
                             <li><strong>使用檢查清單</strong> - 確保完成所有必要任務</li>
                             <li><strong>保存進度</strong> - 平台會自動保存您的配置</li>
+                            <li><strong>可以返回修改</strong> - 點擊"上一步"可以返回修改配置</li>
                         </ol>
                     </div>
                     
                     <div class="step-detail" style="margin-bottom: 20px;">
                         <h3 style="color: var(--primary); margin-bottom: 10px;">主要功能</h3>
                         <ul style="padding-left: 20px; line-height: 1.8;">
-                            <li>✔ 完整的AI訓練流程模擬</li>
+                            <li>✔ 完整的AI訓練流程模擬（12個階段）</li>
                             <li>✔ 真實的參數配置和驗證</li>
-                            <li>✔ 詳細的訓練過程監控</li>
+                            <li>✔ 詳細的訓練過程監控和圖表</li>
                             <li>✔ 專業的模型評估工具</li>
+                            <li>✔ 模型優化和壓縮技術</li>
                             <li>✔ 倫理審查和安全測試</li>
                             <li>✔ 部署和維護計劃</li>
+                            <li>✔ 代碼生成和導出功能</li>
                         </ul>
                     </div>
                     
-                    <div class="step-detail">
+                    <div class="step-detail" style="margin-bottom: 20px;">
                         <h3 style="color: var(--primary); margin-bottom: 10px;">技術要求</h3>
                         <p>本平台使用現代瀏覽器技術，建議使用Chrome、Firefox或Edge的最新版本。</p>
+                        <p>支持移動設備瀏覽，但在電腦上使用體驗更佳。</p>
+                    </div>
+                    
+                    <div class="step-detail">
+                        <h3 style="color: var(--primary); margin-bottom: 10px;">故障排除</h3>
+                        <p>如果遇到問題：</p>
+                        <ol style="padding-left: 20px; line-height: 1.8;">
+                            <li>刷新頁面重新加載</li>
+                            <li>清除瀏覽器緩存</li>
+                            <li>確保網絡連接正常</li>
+                            <li>使用"重置進度"從頭開始</li>
+                        </ol>
                     </div>
                 </div>
             `;
             showModal('平台操作指南', guideContent);
+        }
+        
+        // ==================== 導出完整配置 ====================
+        function exportFullConfig() {
+            const config = {
+                project: appState.projectData,
+                data: appState.dataConfig,
+                environment: appState.environmentConfig,
+                model: appState.modelConfig,
+                training: appState.trainingConfig,
+                results: {
+                    training: appState.trainingResults,
+                    evaluation: appState.evaluationResults,
+                    optimization: appState.optimizationResults,
+                    ethics: appState.ethicsResults,
+                    deployment: appState.deploymentConfig
+                },
+                metadata: {
+                    exportDate: new Date().toISOString(),
+                    totalStages: stages.length,
+                    completedStages: appState.completedStages.length
+                }
+            };
+            
+            const configStr = JSON.stringify(config, null, 2);
+            const blob = new Blob([configStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ai_training_config_${appState.projectData.name || 'project'}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
         }
     </script>
     
@@ -4136,6 +6291,14 @@ class DiffusionModel(nn.Module):
         <p style="margin: 8px 0; line-height: 1.6;">Copyright © 2025 Sam. T. All rights reserved.</p>
         <p style="margin: 8px 0; line-height: 1.6;">版權所有© 2025 Sam. T</p>
         <p style="margin: 8px 0; line-height: 1.6;">此平台已受版權保護</p>
+        <div style="margin-top: 15px;">
+            <button class="btn btn-secondary" onclick="exportFullConfig()" style="margin-right: 10px;">
+                <i class="fas fa-download"></i> 導出完整配置
+            </button>
+            <button class="btn btn-secondary" onclick="showGuide()">
+                <i class="fas fa-question-circle"></i> 使用幫助
+            </button>
+        </div>
     </footer>
 </body>
 </html>
